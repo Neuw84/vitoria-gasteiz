@@ -17,7 +17,7 @@ web/                 sitio estático, sin build ni dependencias; es lo que se pu
   shaders/*.wgsl     FUENTE de los shaders (common + scene, common + clouds, common + mesh, display, blit)
   shaders/*.{vert,frag}  GENERADOS por tools/build_shaders.sh: no editar a mano
   data/              capas horneadas (GENERADAS por tools/)
-tools/               download.py → bake.py → orto.py, bake_noise.py y mesh.py; config.py fija la extensión
+tools/               download.py → bake.py → orto.py, bake_noise.py y mesh.py; config.py fija la extensión; publish.sh prepara el despliegue
 tests/               pruebas de Node (cámara, sol, meteorología, malla 3D)
 ```
 
@@ -93,4 +93,6 @@ La atribución es obligatoria y debe seguir visible en el menú de la aplicació
 2. `Uniforms` en `common.wgsl`, el `U.set([...])` de `main.js` y `UNIFORMS` en `gpu.js` van en el mismo orden. Las fórmulas del cielo están duplicadas en `skyCPU`.
 3. No uses filtrado por hardware para el terreno: 8/16 bits de precisión dejan escalones.
 4. Chromium headless con SwiftShader pierde el dispositivo WebGPU al presentar en canvas, incluso sin código propio. Para probarlo ahí, sustituye `getCurrentTexture` por una textura propia.
-5. Todavía no se ha medido el rendimiento en móviles reales.
+5. El dominio publicado guarda en caché `.js`, `.css` y datos 31 días (Cloudflare), pero no los `.wgsl`. Por eso `tools/publish.sh` mueve código y datos a carpetas con el hash de su contenido y solo `index.html` conserva la ruta: nunca publiques `web/` tal cual ni cargues nada con rutas fijas.
+6. Crea el contexto WebGPU del canvas al final de `init`: si falla después, WebGL2 ya no puede usar ese canvas.
+7. Todavía no se ha medido el rendimiento en móviles reales.

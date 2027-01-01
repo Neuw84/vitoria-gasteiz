@@ -7,13 +7,16 @@ const shader = async (n) => {
 export const UNIFORMS = 68;
 
 export async function createRenderer(canvas, force) {
+  let cause = navigator.gpu ? '' : 'WebGPU: no disponible';
   if (force !== 'webgl2' && navigator.gpu) {
     try {
       const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
       if (adapter) return await new WebGPU().init(canvas, adapter);
-    } catch (e) { console.warn('WebGPU no disponible, se usa WebGL2:', e); }
+      cause = 'WebGPU: sin adaptador';
+    } catch (e) { cause = 'WebGPU: ' + e.message.split('\n')[0]; console.warn('WebGPU ha fallado, se usa WebGL2:', e); }
   }
-  return new WebGL2().init(canvas);
+  try { return await new WebGL2().init(canvas); }
+  catch (e) { throw new Error(cause ? `${e.message} (${cause})` : e.message); }
 }
 
 /** Lista declarativa de texturas estáticas, común a ambos backends (binding → contenido). */
@@ -42,9 +45,7 @@ class WebGPU {
     D.lost.then((i) => { this.lost = i.reason !== 'destroyed'; });
     D.addEventListener('uncapturederror', (e) => console.error(e.error.message));
     this.canvas = canvas;
-    this.ctx = canvas.getContext('webgpu');
     const fmt = navigator.gpu.getPreferredCanvasFormat();
-    this.ctx.configure({ device: D, format: fmt, alphaMode: 'opaque' });
     const [common, scene, clouds, display, blit, mesh] = await Promise.all(['common', 'scene', 'clouds', 'display', 'blit', 'mesh'].map((n) => shader(n + '.wgsl')));
     const F = GPUShaderStage.FRAGMENT;
     const tex = (binding, sampleType = 'float', viewDimension = '2d') => ({ binding, visibility: F, texture: { sampleType, viewDimension } });
@@ -77,6 +78,9 @@ class WebGPU {
     this.rep = D.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat' });
     const ubo = (n) => D.createBuffer({ size: n * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.u = { scene: ubo(UNIFORMS), cloud: ubo(UNIFORMS), disp: ubo(8), tiles: ubo(MAX_TILES * 64) };
+    // al final: un lienzo con contexto WebGPU ya no admite WebGL2, y el respaldo lo necesita libre
+    this.ctx = canvas.getContext('webgpu');
+    this.ctx.configure({ device: D, format: fmt, alphaMode: 'opaque' });
     return this;
   }
 
@@ -180,7 +184,7 @@ class WebGL2 {
 
   async init(canvas) {
     const g = this.g = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, powerPreference: 'high-performance' });
-    if (!g) throw new Error('Este navegador no ofrece WebGPU ni WebGL2.');
+    if (!g) throw new Error('No se ha podido abrir WebGL2.');
     if (!g.getExtension('EXT_color_buffer_float') && !g.getExtension('EXT_color_buffer_half_float')) throw new Error('La GPU no admite texturas de coma flotante.');
     canvas.addEventListener('webglcontextlost', () => { this.lost = true; });
     this.canvas = canvas; this.maxTex = g.getParameter(g.MAX_TEXTURE_SIZE);
