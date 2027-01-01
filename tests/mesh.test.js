@@ -29,12 +29,40 @@ test('GLB: ejes, normales hacia arriba y soldadura de vértices duplicados', () 
 });
 
 test('los hijos solo sustituyen al padre cuando están todos', () => {
-  const m = new Mesh({}, false), tile = { bytes: 1 }, v = { p: [0, 100, 0], f: [0, -1, 0], r: [1, 0, 0], u: [0, 0, -1], tx: 1, ty: 1 };
+  const m = new Mesh({}, false, 700), tile = { bytes: 1 }, v = { p: [0, 100, 0], f: [0, -1, 0], r: [1, 0, 0], u: [0, 0, -1], tx: 1, ty: 1 };
   const node = (x, err, lv, kids, t) => ({ o: [x, 0, 0], c: [x, 0, 0], r: [10, 5, 10], err, lv, uri: 'u' + x, sub: null, kids, tile: t, state: 1, used: 0 });
   const a = node(-10, 1, 3, [], tile), b = node(10, 1, 3, [], null), root = node(0, 10, 4, [a, b], tile);
-  m.want = []; m.k = 500;
+  m.want = []; m.goal = []; m.k = 500;
   assert.deepEqual(m.visit(root, v, true), [root]); assert.deepEqual(m.want, [b]);
   root.err = 1e4; assert.equal(m.visit(root, v, true), null); root.err = 10;   // demasiado basta: mejor el LiDAR
   b.tile = tile; assert.deepEqual(m.visit(root, v, true), [a, b]);
   a.c = [500, 0, 0]; assert.deepEqual(m.visit(root, v, true), [b]);   // fuera de la vista: ni se pide ni se dibuja
+});
+
+test('con la memoria llena no pide más y suelta lo que no se ve', () => {
+  const freed = [], m = new Mesh({ freeTile: (t) => freed.push(t) }, true, 20), MB = 2 ** 20;
+  const t = (mb) => ({ bytes: mb * MB }), a = { tile: t(8), used: 1, lv: 4 }, b = { tile: t(8), used: 5, lv: 4 };
+  m.ready = new Set([a, b]); m.bytes = 16 * MB; m.frame = 5; m.list = [b]; m.goal = [b, { state: 0 }]; m.budget = 23 * MB;
+  m.trim(); assert.equal(freed.length, 1); assert.equal(a.tile, null); assert.equal(m.bytes, 8 * MB);
+  m.list = []; m.release(); assert.equal(m.bytes, 0);
+});
+
+test('si el servicio no responde, reintenta y al final se rinde', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); t.mock.method(console, 'warn', () => {});
+  let calls = 0; t.mock.method(globalThis, 'fetch', async () => { calls++; throw new Error('sin red'); });
+  const m = new Mesh({ freeTile() {} }, true, 100), v = { ty: 1 }, tick = () => new Promise((r) => setImmediate(r));
+  for (let i = 0; i < 3; i++) { m.update(v, 500); await tick(); assert.equal(calls, i + 1); m.update(v, 500); assert.equal(calls, i + 1); t.mock.timers.tick(20000); }
+  assert.equal(m.failed, true); assert.equal(m.loading, 0);
+});
+
+test('con poca memoria converge a un detalle menor que cabe y cubre la vista', async () => {
+  const MB = 2 ** 20, v = { p: [0, 300, 0], f: [0, -1, 0], r: [1, 0, 0], u: [0, 0, -1], tx: .7, ty: .7 }; let id = 0, peak = 0;
+  const node = (x, z, r, lv) => ({ o: [x, 0, z], c: [x, 0, z], r: [r, 5, r], err: 2 ** lv, lv, uri: 'u' + id++, sub: null, tile: null, state: 0, used: 0,
+    kids: lv ? [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => node(x + a * r / 2, z + b * r / 2, r / 2, lv - 1)) : [] });
+  const m = new Mesh({ freeTile() {} }, true, 110); m.root = node(0, 0, 200, 4); m.base = m.tol = 2;
+  m.fetchNode = (n) => m.job(n, async () => { await null; n.tile = { bytes: 5 * MB }; m.bytes += 5 * MB; (m.ready ??= new Set()).add(n); });
+  for (let i = 0; i < 400; i++) { m.update(v, 800); await new Promise((r) => setImmediate(r)); peak = Math.max(peak, m.bytes); }
+  assert.ok(peak <= 110 * MB, `pico ${peak / MB}`); assert.ok(m.list.length > 0, 'sin cobertura'); assert.ok(m.tol > 2);
+  const k = m.key; for (let i = 0; i < 60; i++) { m.update(v, 800); await new Promise((r) => setImmediate(r)); } assert.equal(m.key, k, 'oscila');
+  m.tol = m.floor = m.base * 6; m.update(v, 800); assert.deepEqual(m.list, []);   // demasiado basto: modelo LiDAR
 });

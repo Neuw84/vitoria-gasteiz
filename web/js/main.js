@@ -1,5 +1,5 @@
 import { createRenderer, UNIFORMS } from './gpu.js';
-import { loadAll } from './data.js';
+import { loadAll, picture } from './data.js';
 import { World, sunAt, sunDir, sunTimes, LAT, CONV, ORIGIN, toLatLon } from './geo.js';
 import { forecast, interpret } from './weather.js';
 import { Camera } from './camera.js';
@@ -10,6 +10,17 @@ const rad = Math.PI / 180, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), ler
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const touch = matchMedia('(pointer: coarse)').matches;
+
+// ------------------------------------------------------------------ memoria
+// Si la pestaña se cierra sola (falta de memoria) no llega `pagehide` y la marca se queda puesta: la próxima carga pide menos.
+const mem = { get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v === null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch {} } };
+let saver = Math.min(2, +(mem.get('ahorro') ?? 0) + (mem.get('abierto') ? 1 : 0));   // 0 normal, 1 mitad de memoria, 2 sin malla 3D
+if (q.has('ahorro')) saver = +q.get('ahorro');
+mem.set('ahorro', saver); mem.set('abierto', 1);
+addEventListener('pagehide', () => mem.set('abierto', null));
+addEventListener('pageshow', (e) => { if (e.persisted) mem.set('abierto', 1); });
+const ram = navigator.deviceMemory ?? (touch ? 4 : 8);   // Safari y Firefox no lo dicen
+const meshMB = Math.max(110, (touch ? (ram >= 8 ? 220 : 140) : ram >= 8 ? 600 : 300) / (saver ? 2 : 1));
 
 // ------------------------------------------------------------------ tiempo (hora oficial de Vitoria)
 const fmtTZ = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -117,11 +128,12 @@ function draw(ts) {
   const live = S.playing;
   view = buildView();
   const swap = mesh.update(view, innerHeight * Math.min(devicePixelRatio || 1, 1.5));   // teselas nuevas: se vuelve a acumular sin bajar la resolución
+  syncOrtho();
   if (turned || live || dirty) { moving = true; stillAt = ts; n = 0; } else if (moving && ts - stillAt > 90) { moving = false; n = 0; } else if (swap) n = 0;
   if (!moving && n >= MAX_STILL) return;
 
   // resolución adaptativa: se mide el coste real por píxel de la GPU
-  const dpr = Math.min(devicePixelRatio || 1, 2), full = innerWidth * innerHeight;
+  const dpr = Math.min(devicePixelRatio || 1, saver ? 1.25 : 2), full = innerWidth * innerHeight;
   if (cost && moving) scale = clamp(lerp(scale, Math.sqrt((touch ? 17 : 15) / cost / full), .12), .3, Math.min(dpr, 1.25));
   const still = cost ? clamp(Math.sqrt(95 / cost / full), Math.min(scale * 1.15, dpr), dpr) : dpr * .8;
   const sc = q.has('scale') ? +q.get('scale') : moving ? scale : Math.round(still * 8) / 8;
@@ -150,8 +162,19 @@ function draw(ts) {
   if (R.ms) cost = lerp(cost || R.ms / (w * h), R.ms / (w * h) * (moving ? 1 : .8), .15);
   idx ^= 1; frameNo++; n++; prevView = v; dirty = false;
   overlay(ts);
-  if (frameNo % 20 === 0) $('#stats').textContent = `${R.kind} · ${w}×${h} · ${R.ms.toFixed(0)} ms · ${moving ? 'en movimiento' : n + ' muestras'}${mesh.on ? ` · ${mesh.list.length} teselas 3D, ${(mesh.down / 1e6).toFixed(0)} MB` : ''}`;
-  window.__map = { frameNo, n, moving, kind: R.kind, ms: R.ms, w, h, tiles: mesh.list.length, loading: mesh.loading, levels: mesh.list.map((k) => k.lv).join(''), tol: mesh.tol, mem: mesh.bytes / 2 ** 20, down: mesh.down };
+  if (frameNo % 20 === 0) $('#stats').textContent = `${R.kind} · ${w}×${h} · ${R.ms.toFixed(0)} ms · ${moving ? 'en movimiento' : n + ' muestras'}${mesh.on ? ` · ${mesh.list.length} teselas 3D, ${(mesh.down / 1e6).toFixed(0)} MB` : ''}${saver ? ' · ahorro de memoria' : ''}`;
+  window.__map = { mesh, frameNo, n, moving, kind: R.kind, ms: R.ms, w, h, tiles: mesh.list.length, loading: mesh.loading, levels: mesh.list.map((k) => k.lv).join(''), tol: mesh.tol, mem: mesh.bytes / 2 ** 20, budget: mesh.budget / 2 ** 20, saver, down: mesh.down };
+}
+
+/** En el móvil, la ortofoto grande solo se carga si no están las fotos 3D que la tapan (ahorra unos 65 MB de GPU). */
+const ortho = { fixed: true, mini: false, busy: false };
+async function syncOrtho() {
+  const mini = mesh.on && !mesh.failed;
+  if (ortho.fixed || ortho.busy || ortho.mini === mini) return;
+  ortho.busy = true;
+  try { await R.setCity(mini ? 2048 : 4096, picture(mini ? 'city_mini' : 'city_lite')); ortho.mini = mini; dirty = true; }
+  catch (e) { console.warn(e); ortho.fixed = true; }
+  ortho.busy = false;
 }
 
 let T = null;
@@ -370,11 +393,11 @@ function bindUI() {
   $('#modes').onclick = (e) => { if (e.target.dataset.mode) setMode(+e.target.dataset.mode); };
   $('#path').checked = S.path; $('#path').onchange = (e) => { S.path = e.target.checked; dirty = true; };
   $('#mesh').checked = mesh.on; $('#mesh').disabled = !!R.noMesh;
-  $('#mesh').onchange = (e) => { mesh.on = e.target.checked; try { localStorage.setItem('malla', mesh.on ? 1 : 0); } catch {} dirty = true; };
+  $('#mesh').onchange = (e) => { if (e.target.checked && saver > 1) mem.set('ahorro', saver = 1); mesh.on = e.target.checked; try { localStorage.setItem('malla', mesh.on ? 1 : 0); } catch {} dirty = true; };
   $('#names').onchange = (e) => { S.names = e.target.checked; dirty = true; };
   $('#cover').oninput = (e) => { S.cover = e.target.value / 100; syncSky(); };
   $('#fog').oninput = (e) => { S.fog = e.target.value / 100; syncSky(); };
-  $('#quality').value = localQ(); $('#quality').onchange = (e) => { try { localStorage.setItem('calidad', e.target.value); } catch {} location.reload(); };
+  $('#quality').value = localQ(); $('#quality').onchange = (e) => { mem.set('ahorro', 0); try { localStorage.setItem('calidad', e.target.value); } catch {} location.reload(); };
   for (const p of PLACES) {
     const b = document.createElement('button'); b.textContent = p.name;
     b.onclick = () => { goTo(p); if (innerWidth < 700) $('#menuBtn').click(); };
@@ -384,7 +407,7 @@ function bindUI() {
     labels.push({ el, cls: p.cls, pos: [p.p[0], top + (p.cls ? 14 : 6), p.p[1]], vis: false, w: el.offsetWidth });
   }
   addEventListener('resize', resize);
-  document.addEventListener('visibilitychange', () => { dirty = true; });
+  document.addEventListener('visibilitychange', () => { dirty = true; if (document.hidden) { mem.set('abierto', null); mesh.release(); } else mem.set('abierto', 1); });   // en segundo plano cerrar es normal
 }
 function resize() {
   const k = Math.min(devicePixelRatio || 1, 2);
@@ -393,21 +416,22 @@ function resize() {
   prevView = null; dirty = true; drawCurve();
 }
 const localQ = () => { try { return localStorage.getItem('calidad') ?? 'auto'; } catch { return 'auto'; } };
-function restart() { if (!restart.on) { restart.on = true; $('#loadMsg').textContent = 'La GPU se ha reiniciado. Recargando…'; $('#load').classList.remove('done'); setTimeout(() => location.reload(), 800); } }
+function restart() { if (!restart.on) { restart.on = true; mem.set('ahorro', Math.min(2, saver + 1)); mem.set('abierto', null); $('#loadMsg').textContent = 'La GPU se ha reiniciado. Recargando…'; $('#load').classList.remove('done'); setTimeout(() => location.reload(), 800); } }
 
 // ------------------------------------------------------------------ arranque
 try {
   if (!('DecompressionStream' in window)) throw new Error('Actualiza el navegador: hace falta una versión de 2023 o posterior.');
   R = await createRenderer(view$, q.get('gpu'));
-  const ql = q.get('q') ?? localQ(), hi = ql === 'hd' || (ql === 'auto' && !touch && (navigator.deviceMemory ?? 8) >= 8);
-  const data = await loadAll(hi && (R.maxTex ?? 8192) >= 8192, (p) => { $('#bar').value = p; if (p > .9) $('#loadMsg').textContent = 'Construyendo la pirámide de alturas…'; });
-  R.upload(data); R.data = { sdfN: data.sdfN };
-  [...data.city, data.reg].forEach((b) => b.close()); data.city = data.reg = data.noise = data.roofF = data.mask = null;
-  W = new World(data);
-  cam = new Camera(W, start, calm);
-  mesh = new Mesh(R, touch);
+  const ql = q.get('q') ?? localQ(), hi = !saver && ql === 'hd' || (ql === 'auto' && !saver && !touch && (navigator.deviceMemory ?? 8) >= 8);
   const net = navigator.connection, saved = (() => { try { return localStorage.getItem('malla'); } catch { return null; } })();
-  mesh.on = !R.noMesh && (q.get('malla') ?? saved ?? (net?.saveData || net?.type === 'cellular' ? '0' : '1')) !== '0';   // no gasta datos móviles sin pedirlo
+  mesh = new Mesh(R, touch, +(q.get('mb') ?? meshMB));
+  mesh.on = !R.noMesh && saver < 2 && (q.get('malla') ?? saved ?? (net?.saveData || net?.type === 'cellular' ? '0' : '1')) !== '0';   // no gasta datos móviles sin pedirlo
+  const big = hi && (R.maxTex ?? 8192) >= 8192; ortho.fixed = big || !touch; ortho.mini = !ortho.fixed && mesh.on;
+  const data = await loadAll(big, ortho.mini, (p) => { $('#bar').value = p; if (p > .9) $('#loadMsg').textContent = 'Construyendo la pirámide de alturas…'; });
+  await R.upload(data); R.data = { sdfN: data.sdfN };
+  W = new World(data);   // se queda solo con lo que consulta la CPU
+  for (const k in data) data[k] = null;
+  cam = new Camera(W, start, calm);
   bindUI(); syncSky(); setMode(S.mode); resize(); syncTime();
   if (q.has('cover')) { S.cover = +q.get('cover'); syncSky(); $('#wx').textContent = 'Cielo manual'; }
   else forecast().then((d) => { days = d; }).catch((e) => console.warn(e)).finally(() => {

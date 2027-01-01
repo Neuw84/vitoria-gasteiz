@@ -10,52 +10,55 @@ async function bytes(name, onBytes) {
   return body.pipeThrough(count);
 }
 
-async function gunzip(name, onBytes) {
-  const s = (await bytes(name, onBytes)).pipeThrough(new DecompressionStream('gzip'));
-  return new Uint8Array(await new Response(s).arrayBuffer());
+/**
+ * Recorre un flujo de bytes fila a fila. Nunca hay una copia descomprimida entera en memoria:
+ * en un móvil, el pico de carga es lo que hace que el sistema cierre la pestaña.
+ */
+async function rows(stream, n, f) {
+  const row = new Uint8Array(n), rd = stream.getReader(); let at = 0, y = 0;
+  for (;;) {
+    const { done, value } = await rd.read(); if (done) break;
+    for (let i = 0; i < value.length;) {
+      const k = Math.min(n - at, value.length - i);
+      row.set(value.subarray(i, i + k), at); at += k; i += k;
+      if (at === n) { f(row, y++); at = 0; }
+    }
+  }
+  return y;
+}
+
+/** Deshace el predictor de gradiente (e = v - izq - arriba + diagonal), por planos. `half` reduce a la mitad con media 2×2. */
+export async function decode8(stream, n, ch, half = false) {
+  const m = half ? n >> 1 : n, out = new Uint8Array(m * m * ch), cur = new Uint8Array(n), sum = new Uint16Array(m);
+  const got = await rows(stream, n, (e, r) => {
+    const y = r % n, c = (r - y) / n; let run = 0;
+    if (!y) cur.fill(0);
+    for (let x = 0; x < n; x++) { run = (run + e[x]) & 255; cur[x] += run; }
+    if (!half) { for (let x = 0, o = y * n * ch + c; x < n; x++, o += ch) out[o] = cur[x]; return; }
+    if (y & 1) for (let x = 0, o = (y >> 1) * m * ch + c; x < m; x++, o += ch) out[o] = (sum[x] + cur[2 * x] + cur[2 * x + 1] + 2) >> 2;
+    else for (let x = 0; x < m; x++) sum[x] = cur[2 * x] + cur[2 * x + 1];
+  });
+  if (got !== n * ch) throw new Error('Datos incompletos: recarga la página.');
+  return out;
+}
+
+/** Igual en 16 bits: primero el plano de bytes bajos, luego el de altos, con signo en zigzag. */
+export async function decode16(stream, n) {
+  const out = new Uint16Array(n * n);
+  const got = await rows(stream, n, (e, r) => {
+    if (r < n) { out.set(e, r * n); return; }
+    const o = (r - n) * n; let run = 0;
+    for (let x = 0; x < n; x++) {
+      const z = out[o + x] | (e[x] << 8);
+      run = (run + ((z >> 1) ^ -(z & 1))) | 0;
+      out[o + x] = r > n ? run + out[o + x - n] : run;
+    }
+  });
+  if (got !== 2 * n) throw new Error('Datos incompletos: recarga la página.');
+  return out;
 }
 
 const pause = () => new Promise((r) => setTimeout(r, 0));
-
-/** Deshace el predictor de gradiente: e = v - izq - arriba + diagonal. */
-async function decode8(src, n, ch) {
-  const out = new Uint8Array(n * n * ch);
-  for (let c = 0; c < ch; c++) {
-    let s = c * n * n;
-    for (let y = 0; y < n; y++) {
-      let run = 0, o = y * n * ch + c, up = o - n * ch;
-      for (let x = 0; x < n; x++, o += ch, up += ch) {
-        run = (run + src[s++]) & 255;
-        out[o] = y ? run + out[up] : run;
-      }
-    }
-    await pause();
-  }
-  return out;
-}
-
-function decode16(src, n) {
-  const out = new Uint16Array(n * n), hi = n * n;
-  for (let y = 0, i = 0; y < n; y++) {
-    let run = 0;
-    for (let x = 0; x < n; x++, i++) {
-      const z = src[i] | (src[i + hi] << 8);
-      run = (run + ((z >> 1) ^ -(z & 1))) | 0;
-      out[i] = y ? run + out[i - n] : run;
-    }
-  }
-  return out;
-}
-
-/** Reduce a la mitad una imagen de un canal (media 2×2). */
-function half(a, n) {
-  const m = n >> 1, o = new Uint8Array(m * m);
-  for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) {
-    const i = 2 * (y * n + x);
-    o[y * m + x] = (a[i] + a[i + 1] + a[i + n] + a[i + n + 1] + 2) >> 2;
-  }
-  return o;
-}
 
 function halfMax(a, n) {
   const m = n >> 1, o = new Uint16Array(m * m);
@@ -121,7 +124,7 @@ function regObjMax(cov, meta) {
 }
 
 /** u16 → coma flotante de 16 bits, que sí se filtra por hardware en cualquier GPU. */
-function toHalf(a, k) {
+export function toHalf(a, k) {
   const lut = new Uint16Array(65536), f = new Float32Array(1), u = new Uint32Array(f.buffer);
   for (let i = 1; i < 65536; i++) { f[0] = i * k; const b = u[0] + 0x1000; lut[i] = (((b >> 23) - 112) << 10) | ((b >> 13) & 1023); }
   const o = new Uint16Array(a.length);
@@ -129,9 +132,11 @@ function toHalf(a, k) {
   return o;
 }
 
-async function bitmap(name, onBytes) {
-  const b = await new Response(await bytes(name, onBytes)).blob();
-  return createImageBitmap(new Blob([b], { type: 'image/webp' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+/** Descarga ya la imagen comprimida, pero no la decodifica hasta que se pide. */
+export function picture(name, onBytes = () => {}) {
+  const blob = bytes(name + '.webp', onBytes).then((s) => new Response(s, { headers: { 'content-type': 'image/webp' } }).blob());
+  blob.catch(() => {});   // el error sale al pedirla
+  return async () => createImageBitmap(await blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
 }
 
 /** Máscara de la malla 3D (tools/mesh.py): 512×512 celdas de 32 m. */
@@ -142,26 +147,22 @@ async function coverage() {
   return o;
 }
 
-export async function loadAll(hd, onProgress) {
+/** Las imágenes se devuelven como funciones que las decodifican, para subirlas a la GPU de una en una. */
+export async function loadAll(hd, mini, onProgress) {
   const meta = await (await fetch(url('meta.json'))).json();
   const total = (hd ? 40 : 17) * 1e6;
   let got = 0;
   const tick = (n) => { got += n; onProgress(Math.min(0.9, got / total * 0.9)); };
-  const gz = (n) => gunzip(n, tick);
-  const orto = hd ? ['city_00', 'city_10', 'city_01', 'city_11'] : ['city_lite'];
-  const [dtmC, dtmR, roof0, obj0, sdf0, cov0, noise0, mask, reg, ...city] = await Promise.all([
-    gz('city_dtm.bin'), gz('reg_dtm.bin'), gz(hd ? 'city_roof_hd.bin' : 'city_roof.bin'), gz('city_obj.bin'), gz('city_sdf.bin'), gz('reg_cov.bin'), gz('noise.bin'), coverage(),
-    bitmap(hd ? 'reg.webp' : 'reg_lite.webp', tick), ...orto.map((n) => bitmap(n + '.webp', tick)),
+  const gz = async (n) => (await bytes(n, tick)).pipeThrough(new DecompressionStream('gzip'));
+  const orto = hd ? ['city_00', 'city_10', 'city_01', 'city_11'] : [mini ? 'city_mini' : 'city_lite'], roofN = hd ? 8192 : 4096;
+  const city = orto.map((n) => picture(n, tick)), reg = [picture(hd ? 'reg' : 'reg_lite', tick)];
+  const [cityDtm, regDtm, roofFull, obj, sdf, cov, noise0, mask] = await Promise.all([
+    gz('city_dtm.bin').then((s) => decode16(s, 2048)), gz('reg_dtm.bin').then((s) => decode16(s, 2048)),
+    gz(hd ? 'city_roof_hd.bin' : 'city_roof.bin').then((s) => decode16(s, roofN)), gz('city_obj.bin').then((s) => decode8(s, 4096, 4)),
+    gz('city_sdf.bin').then((s) => decode8(s, 8192, 1, !hd)), gz('reg_cov.bin').then((s) => decode8(s, 2048, 2)),
+    gz('noise.bin').then(async (s) => new Uint8Array(await new Response(s).arrayBuffer())), coverage(),
   ]);
-  onProgress(0.92); await pause();
-  const cityDtm = decode16(dtmC, 2048), regDtm = decode16(dtmR, 2048);
-  const roofN = hd ? 8192 : 4096, roofFull = decode16(roof0, roofN); await pause();
-  const roof = hd ? halfMax(roofFull, roofN) : roofFull;      // copia a 2 m para la pirámide y las consultas en CPU
-  const obj = await decode8(obj0, 4096, 4);
-  onProgress(0.95);
-  let sdf = await decode8(sdf0, 8192, 1), sdfN = 8192;
-  if (!hd) { sdf = half(sdf, 8192); sdfN = 4096; }
-  const cov = await decode8(cov0, 2048, 2);
+  const sdfN = hd ? 8192 : 4096, roof = hd ? halfMax(roofFull, roofN) : roofFull;      // copia a 2 m para la pirámide y las consultas en CPU
   onProgress(0.97); await pause();
   const cityMax = maxPyramid(cityDtm, cityObjMax(obj, roof, meta), 2048); await pause();
   const regMax = maxPyramid(regDtm, regObjMax(cov, meta), 2048);
@@ -172,5 +173,5 @@ export async function loadAll(hd, onProgress) {
     noise[2 * i + 1] = s ? noise0[M + i] : noise0[M + i] + noise[2 * i - 1];
   }
   onProgress(1);
-  return { meta, cityDtm, regDtm, obj, roof, roofF: toHalf(roofFull, meta.qz), roofN, sdf, sdfN, cov, cityMax, regMax, noise, noiseN: N, mask, city, reg };
+  return { meta, cityDtm, regDtm, obj, roof, roofFull, roofN, sdf, sdfN, cov, cityMax, regMax, noise, noiseN: N, mask, city, cityN: hd ? 8192 : mini ? 2048 : 4096, reg, regN: hd ? 4096 : 2048 };
 }

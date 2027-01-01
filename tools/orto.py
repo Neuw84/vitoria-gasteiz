@@ -74,6 +74,7 @@ for j in range(2):
     for i in range(2):
         out.crop((i * 4096, j * 4096, i * 4096 + 4096, j * 4096 + 4096)).save(f"{OUT}/city_{i}{j}.webp", quality=84, method=4)
 out.resize((4096, 4096), Image.BOX).save(f"{OUT}/city_lite.webp", quality=76, method=4)
+out.resize((2048, 2048), Image.BOX).save(f"{OUT}/city_mini.webp", quality=80, method=6)   # móvil con malla 3D
 reg = Image.open(f"{RAW}/reg_orto.png").convert("RGB")
 reg.resize((4096, 4096), Image.BOX).save(f"{OUT}/reg.webp", quality=74, method=4)
 reg.resize((2048, 2048), Image.BOX).save(f"{OUT}/reg_lite.webp", quality=78, method=4)
