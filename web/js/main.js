@@ -3,6 +3,7 @@ import { loadAll } from './data.js';
 import { World, sunAt, sunDir, sunTimes, LAT, CONV, ORIGIN, toLatLon } from './geo.js';
 import { forecast, interpret } from './weather.js';
 import { Camera } from './camera.js';
+import { Mesh } from './mesh.js';
 
 const $ = (s) => document.querySelector(s), q = new URLSearchParams(location.search);
 const rad = Math.PI / 180, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t;
@@ -49,7 +50,7 @@ let preset = false, cam;
 for (const k of ['dist', 'yaw', 'pitch']) if (q.has(k)) { start[k] = +q.get(k); preset = true; }
 if (q.has('e')) { [start.x, start.z] = at(+q.get('e'), +q.get('n')); preset = true; }
 const FOV = 42 * rad;
-let W, R, view, n = 0, idx = 0, last = 0, prevView = null, moving = true, stillAt = 0, dirty = true, scale = 0.55, cost = 0, over = 0;
+let W, R, mesh, view, n = 0, idx = 0, last = 0, prevView = null, moving = true, stillAt = 0, dirty = true, scale = 0.55, cost = 0, over = 0;
 
 function buildView(goal) {   // goal: vista a la que se dirige la cámara, para anclar los gestos
   const asp = innerWidth / innerHeight, ty = Math.tan(FOV / 2) * (asp < 1 ? Math.min(1.5, 1 / Math.sqrt(asp)) : 1), tx = ty * asp;
@@ -114,7 +115,9 @@ function draw(ts) {
     S.min += dt * 48; if (S.min >= 1440) S.min -= 1440; syncTime(false); }
   const turned = keys(dt) | cam.step(dt);
   const live = S.playing;
-  if (turned || live || dirty) { moving = true; stillAt = ts; n = 0; } else if (moving && ts - stillAt > 90) { moving = false; n = 0; }
+  view = buildView();
+  const swap = mesh.update(view, innerHeight * Math.min(devicePixelRatio || 1, 1.5));   // teselas nuevas: se vuelve a acumular sin bajar la resolución
+  if (turned || live || dirty) { moving = true; stillAt = ts; n = 0; } else if (moving && ts - stillAt > 90) { moving = false; n = 0; } else if (swap) n = 0;
   if (!moving && n >= MAX_STILL) return;
 
   // resolución adaptativa: se mide el coste real por píxel de la GPU
@@ -125,7 +128,6 @@ function draw(ts) {
   const w = Math.max(64, Math.round(innerWidth * sc / 8) * 8), h = Math.max(64, Math.round(innerHeight * sc / 8) * 8);
   const cs = moving ? .6 : .85, cw = Math.round(w * cs), ch = Math.round(h * cs);
 
-  view = buildView();
   if (!sun || dirty || live) updateSun();
   const v = view, o = prevView ?? v, t2 = (a) => 1 / (a * a);
   const mul = (a, k) => a.map((c) => c * k);
@@ -144,12 +146,12 @@ function draw(ts) {
   UC.set(U); UC[40 + 4] = cw; UC[41 + 4] = ch; UC[3] = 2 * v.ty / ch;
   UC[63] = prevView ? (moving ? .14 : n === 0 ? .4 : 1 / (n + 1.5)) : 1;
   UD.set([S.mode, L.exposure, 0, T.hours, R.canvas.width, R.canvas.height, moving ? 1 : 0, 0]);
-  R.frame({ u: U, uc: UC, ud: UD, i: idx, w, h, cw, ch });
+  R.frame({ u: U, uc: UC, ud: UD, i: idx, w, h, cw, ch, tiles: mesh.list.map((k) => ({ tile: k.tile, o: k.o.map((c, i) => c - v.p[i]) })) });
   if (R.ms) cost = lerp(cost || R.ms / (w * h), R.ms / (w * h) * (moving ? 1 : .8), .15);
   idx ^= 1; frameNo++; n++; prevView = v; dirty = false;
   overlay(ts);
-  if (frameNo % 20 === 0) $('#stats').textContent = `${R.kind} · ${w}×${h} · ${R.ms.toFixed(0)} ms · ${moving ? 'en movimiento' : n + ' muestras'}`;
-  window.__map = { frameNo, n, moving, kind: R.kind, ms: R.ms, w, h };
+  if (frameNo % 20 === 0) $('#stats').textContent = `${R.kind} · ${w}×${h} · ${R.ms.toFixed(0)} ms · ${moving ? 'en movimiento' : n + ' muestras'}${mesh.on ? ` · ${mesh.list.length} teselas 3D, ${(mesh.down / 1e6).toFixed(0)} MB` : ''}`;
+  window.__map = { frameNo, n, moving, kind: R.kind, ms: R.ms, w, h, tiles: mesh.list.length, loading: mesh.loading, levels: mesh.list.map((k) => k.lv).join(''), tol: mesh.tol, mem: mesh.bytes / 2 ** 20, down: mesh.down };
 }
 
 let T = null;
@@ -367,6 +369,8 @@ function bindUI() {
   $('#menuBtn').onclick = () => { const m = $('#menu'); m.hidden = !m.hidden; $('#menuBtn').setAttribute('aria-expanded', !m.hidden); document.body.classList.toggle('open', !m.hidden); };
   $('#modes').onclick = (e) => { if (e.target.dataset.mode) setMode(+e.target.dataset.mode); };
   $('#path').checked = S.path; $('#path').onchange = (e) => { S.path = e.target.checked; dirty = true; };
+  $('#mesh').checked = mesh.on; $('#mesh').disabled = !!R.noMesh;
+  $('#mesh').onchange = (e) => { mesh.on = e.target.checked; try { localStorage.setItem('malla', mesh.on ? 1 : 0); } catch {} dirty = true; };
   $('#names').onchange = (e) => { S.names = e.target.checked; dirty = true; };
   $('#cover').oninput = (e) => { S.cover = e.target.value / 100; syncSky(); };
   $('#fog').oninput = (e) => { S.fog = e.target.value / 100; syncSky(); };
@@ -398,9 +402,12 @@ try {
   const ql = q.get('q') ?? localQ(), hi = ql === 'hd' || (ql === 'auto' && !touch && (navigator.deviceMemory ?? 8) >= 8);
   const data = await loadAll(hi && (R.maxTex ?? 8192) >= 8192, (p) => { $('#bar').value = p; if (p > .9) $('#loadMsg').textContent = 'Construyendo la pirámide de alturas…'; });
   R.upload(data); R.data = { sdfN: data.sdfN };
-  [...data.city, data.reg].forEach((b) => b.close()); data.city = data.reg = data.noise = data.roofF = null;
+  [...data.city, data.reg].forEach((b) => b.close()); data.city = data.reg = data.noise = data.roofF = data.mask = null;
   W = new World(data);
   cam = new Camera(W, start, calm);
+  mesh = new Mesh(R, touch);
+  const net = navigator.connection, saved = (() => { try { return localStorage.getItem('malla'); } catch { return null; } })();
+  mesh.on = !R.noMesh && (q.get('malla') ?? saved ?? (net?.saveData || net?.type === 'cellular' ? '0' : '1')) !== '0';   // no gasta datos móviles sin pedirlo
   bindUI(); syncSky(); setMode(S.mode); resize(); syncTime();
   if (q.has('cover')) { S.cover = +q.get('cover'); syncSky(); $('#wx').textContent = 'Cielo manual'; }
   else forecast().then((d) => { days = d; }).catch((e) => console.warn(e)).finally(() => {

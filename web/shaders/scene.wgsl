@@ -89,6 +89,17 @@ fn facade(s0: Surf, p: vec3f, at: vec4f, nn: vec2f, h: f32, roofH: f32, foot: f3
   return s;
 }
 
+// Farolas sobre asfalto: charcos de luz cada ~24 m.
+fn lamps(p: vec3f, alb: vec3f, foot: f32) -> vec3f {
+  if (u.fw.w <= 0.05) { return vec3f(0.0); }
+  let lum = dot(alb, vec3f(0.3, 0.6, 0.1));
+  let gray = smoothstep(0.10, 0.04, max(alb.x, max(alb.y, alb.z)) - min(alb.x, min(alb.y, alb.z))) * smoothstep(0.05, 0.12, lum) * smoothstep(0.55, 0.35, lum);
+  let c = floor(p.xz / 24.0);
+  let d = p.xz - (c + 0.3 + 0.4 * hash2(c)) * 24.0;
+  let pool = mix(0.30, 0.10 + 1.3 * exp(-dot(d, d) / 55.0), clamp(2.0 - foot * 0.3, 0.0, 1.0));
+  return vec3f(1.0, 0.66, 0.36) * u.fw.w * 0.045 * gray * pool;
+}
+
 fn surface(p: vec3f, rd: vec3f, foot: f32, back: f32) -> Surf {
   var s: Surf;
   s.alb = ortho(p.xz, foot);
@@ -145,13 +156,7 @@ fn surface(p: vec3f, rd: vec3f, foot: f32, back: f32) -> Surf {
       s.alb *= mix(0.7, 1.15, clamp((p.y - g) / o.y, 0.0, 1.0));
     } else {
       s.water = smoothstep(0.35, 0.65, textureLoad(tObj, vec2i((p.xz + CITY_HALF) * 0.5), 0).z) * step(sd, -0.8);
-if (u.fw.w > 0.05) {   // farolas sobre asfalto: charcos de luz cada ~24 m
-        let gray = smoothstep(0.10, 0.04, max(s.alb.x, max(s.alb.y, s.alb.z)) - min(s.alb.x, min(s.alb.y, s.alb.z))) * smoothstep(0.05, 0.12, lum) * smoothstep(0.55, 0.35, lum);
-        let c = floor(p.xz / 24.0);
-        let d = p.xz - (c + 0.3 + 0.4 * hash2(c)) * 24.0;
-        let pool = mix(0.30, 0.10 + 1.3 * exp(-dot(d, d) / 55.0), clamp(2.0 - foot * 0.3, 0.0, 1.0));
-        s.emi = vec3f(1.0, 0.66, 0.36) * u.fw.w * 0.045 * gray * pool * (1.0 - s.water);
-      }
+      s.emi = lamps(p, s.alb, foot) * (1.0 - s.water);
     }
     s.n = normalize(vec3f(-gx, 2.0 * e, -gz));
   } else {
@@ -168,6 +173,72 @@ if (u.fw.w > 0.05) {   // farolas sobre asfalto: charcos de luz cada ~24 m
   }
   if (mode > 1.5) { s.alb = vec3f(lum * 0.6 + 0.12); }
   return s;
+}
+
+// ---------------------------------------------------------------- malla fotogramétrica
+
+fn inMesh(p: vec2f) -> bool {
+  let c = vec2i(floor(p / 32.0)) + 256;
+  return min(c.x, c.y) >= 0 && max(c.x, c.y) < 512 && textureLoad(tMask, c, 0).x > 0.5;
+}
+
+// Sombras grabadas en la foto. El sol del vuelo (acimut 210°, altura 49°) se estimó correlando sombras simuladas
+// con píxeles oscuros; lo que ese sol no alcanzaba y además es oscuro se aclara hasta su color a plena luz.
+const FLIGHT = vec3f(-0.3280, 0.7547, 0.5682);
+fn unshade(alb: vec3f, o: vec3f, n: vec3f, r: vec2f) -> vec3f {
+  let lum = dot(alb, vec3f(0.3, 0.6, 0.1));
+  let dark = smoothstep(0.20, 0.09, lum) * smoothstep(0.012, 0.0, alb.y - max(alb.x, alb.z));   // las copas ya son oscuras de por sí
+  if (dark <= 0.0) { return alb; }
+  let d = normalize(FLIGHT + (vec3f(r.x, r.y, fract(r.x + r.y)) - 0.5) * 0.05);   // difumina el desajuste entre modelo y foto
+  var lit = max(dot(n, d), 0.0);
+  if (lit > 0.0) { lit *= visible(o, d, 400.0, 60); }
+  let gain = mix(1.0, min(1.25 / (0.36 + 1.18 * lit), 3.0), dark);
+  let c = alb * gain;
+  return mix(c, dot(c, vec3f(0.3, 0.6, 0.1)) * vec3f(1.06, 1.0, 0.90), 0.45 * clamp(gain - 1.0, 0.0, 1.0));   // quita el azul del cielo
+}
+
+fn meshSurface(p: vec3f, rd: vec3f, foot: f32, n: vec3f, alb: vec3f) -> Surf {
+  var s: Surf;
+  s.n = n;
+  s.alb = alb;
+  let lum = dot(alb, vec3f(0.3, 0.6, 0.1));
+  let inn = p.xz - n.xz * 1.5;          // hacia dentro del muro: la huella catastral no casa al centímetro
+  var bld = false;
+  if (inCity(p.xz)) {
+    let sd = sdf(p.xz);
+    bld = max(sd, sdf(inn)) > 0.0 && p.y > ground(p.xz) + 2.0;
+    s.water = smoothstep(0.35, 0.65, textureLoad(tObj, vec2i((p.xz + CITY_HALF) * 0.5), 0).z) * step(sd, -0.8) * smoothstep(0.8, 0.95, n.y);
+    if (!bld && n.y > 0.8) { s.emi = lamps(p, alb, foot) * (1.0 - s.water); }
+    if (bld && u.fw.w > 0.05 && abs(n.y) < 0.4) {   // ventanas encendidas
+      let at = attr(inn);
+      let nn = normalize(n.xz);
+      let roofH = objAt(inn).x;
+      s.emi = facade(s, p, at, nn, p.y - ground(p.xz), roofH, foot, rd).emi * smoothstep(0.05, 0.4, u.fw.w);
+    }
+  }
+  if (u.rx.w > 1.5) {
+    if (bld) { s.alb = yearColor(attr(inn).z) * (0.55 + lum); } else { s.alb = vec3f(lum * 0.6 + 0.12); }
+  }
+  return s;
+}
+
+// Origen de los rayos secundarios: saca el punto de la malla del campo de alturas LiDAR, que difiere alrededor de un metro.
+fn freeOrigin(p: vec3f, n: vec3f) -> vec3f {
+  if (!inCity(p.xz)) { return p + n * 2.0 + vec3f(0.0, max(height(p.xz) - p.y, 0.0) * step(height(p.xz) - p.y, 4.0), 0.0); }
+  var o = p + n * 0.15;
+  for (var i = 1; i < 5; i++) {
+    if (o.y > height(o.xz) + 0.03) { return o; }
+    o = p + n * (0.15 + 0.6 * f32(i));
+  }
+  let sd = sdf(p.xz);
+  let up = height(o.xz) - o.y;
+  if (sd > 0.0 && sd < 3.0 && up > 2.0) {   // pie de fachada dentro de la huella: sale en horizontal
+    let g = sdfGrad(p.xz);
+    let q = p.xz - g / max(length(g), 1e-3) * (sd + 0.5);
+    return vec3f(q.x, max(p.y, ground(q)) + 0.15, q.y);
+  }
+  if (up < 2.5 || sd > 0.0) { o.y += max(up, 0.0) + 0.1; }
+  return o;
 }
 
 fn sunAt(H: f32) -> vec3f {   // dirección al sol para un ángulo horario (corrige la convergencia UTM)
@@ -189,7 +260,10 @@ struct FOut { @location(0) col: vec4f, @location(1) dist: f32 }
   let ro = u.cam.xyz;
   let rd = normalize(u.fw.xyz + uv.x * u.rx.xyz + uv.y * u.uy.xyz);
   let mode = u.rx.w;
-  let h = march(ro, rd, 0.5, FAR, u.cam.w, 220);
+  let geo = textureLoad(tGeo, vec2i(fc.xy), 0);
+  var h = march(ro, rd, 0.5, select(FAR, geo.w, geo.w > 0.0), u.cam.w, 220);
+  let mesh = geo.w > 0.0 && (!h.ok || inMesh(ro.xz + rd.xz * h.t));
+  if (mesh) { h = Hit(geo.w, geo.w, true); }
   var col: vec3f;
   let p = ro + rd * h.t;
   let fogd = exp(-h.t * u.amb.w * exp(-max(0.5 * (ro.y + p.y) - 520.0, 0.0) / 900.0));
@@ -204,8 +278,16 @@ struct FOut { @location(0) col: vec4f, @location(1) dist: f32 }
     if (mode > 0.5 && mode < 1.5) { col = vec3f(-1.0, 0.0, 0.0); }
   } else {
     let foot = h.t * u.cam.w;
-    let s = surface(p, rd, foot / max(-rd.y, 0.25) * 0.7, h.t - h.a);
-    let o = ro + rd * h.a + s.n * (select(1.6, 0.06, inCity(p.xz)) + foot * 0.5 + h.t * 0.0004);
+    var s: Surf;
+    var o: vec3f;
+    if (mesh) {
+      s = meshSurface(p, rd, foot, geo.xyz, textureLoad(tPix, vec2i(fc.xy), 0).xyz);
+      o = freeOrigin(p, s.n) + s.n * (foot * 0.5 + h.t * 0.0004);
+      if (mode < 0.5) { s.alb = unshade(s.alb, o, s.n, rnd(px, 4.0)); }
+    } else {
+      s = surface(p, rd, foot / max(-rd.y, 0.25) * 0.7, h.t - h.a);
+      o = ro + rd * h.a + s.n * (select(1.6, 0.06, inCity(p.xz)) + foot * 0.5 + h.t * 0.0004);
+    }
     let r1 = rnd(px, 2.0);
     let r2 = rnd(px, 3.0);
     if (mode > 0.5 && mode < 1.5) {
