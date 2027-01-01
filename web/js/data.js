@@ -1,5 +1,6 @@
 // Carga y descompresión de las capas horneadas por tools/bake.py
-const url = (n) => new URL(`../data/${n}`, import.meta.url);
+// la ruta va en index.html porque tools/publish.sh la versiona aparte del código
+const url = (n) => new URL(`${document.documentElement.dataset.datos}/${n}`, document.baseURI);
 
 async function bytes(name, onBytes) {
   const r = await fetch(url(name));
