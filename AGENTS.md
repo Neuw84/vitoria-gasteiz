@@ -18,7 +18,7 @@ web/                 sitio estático, sin build ni dependencias; es lo que se pu
   shaders/*.{vert,frag}  GENERADOS por tools/build_shaders.sh: no editar a mano
   data/              capas horneadas (GENERADAS por tools/)
 tools/               download.py → bake.py → orto.py, bake_noise.py y mesh.py; config.py fija la extensión; publish.sh prepara el despliegue
-tests/               pruebas de Node (cámara, sol, meteorología, malla 3D)
+tests/               pruebas de Node (cámara, sol, meteorología, datos, malla 3D)
 ```
 
 ## Comandos
@@ -34,7 +34,7 @@ python tools/orto.py raw web/data && python tools/bake_noise.py web/data
 python tools/mesh.py web/data              # solo la máscara de cobertura de la malla 3D
 ```
 
-Parámetros de URL para depurar: `gpu=webgl2`, `q=hd|lite`, `d=AAAA-MM-DD`, `t=minutos`, `cover=0..1`, `mode=0|1|2`, `malla=0|1`, `path`, `dist`, `yaw`, `pitch`, `e`/`n` (UTM), `scale` (resolución fija), `muestras` (detiene la acumulación). `window.__map` expone el estado del render.
+Parámetros de URL para depurar: `gpu=webgl2`, `q=hd|lite`, `d=AAAA-MM-DD`, `t=minutos`, `cover=0..1`, `mode=0|1|2`, `malla=0|1`, `mb` (límite de la malla), `ahorro=0|1|2`, `path`, `dist`, `yaw`, `pitch`, `e`/`n` (UTM), `scale` (resolución fija), `muestras` (detiene la acumulación). `window.__map` expone el estado del render.
 
 ## Datasets
 
@@ -66,10 +66,16 @@ La atribución es obligatoria y debe seguir visible en el menú de la aplicació
 **Geometría sin triángulos.** La escena es un campo de alturas: terreno + cubierta si la SDF de huellas es positiva, o + arbolado si no. La SDF bilineal da muros nítidos por debajo del texel.
 
 **Malla fotogramétrica** (`mesh.js`, `mesh.wgsl`). Es la excepción a lo anterior: un pase previo rasteriza las teselas a un G-buffer (foto, normal, distancia) con el mismo jitter que los rayos, y `scene.wgsl` lo usa como impacto primario. Sol, sombras, cielo y rebote se siguen trazando contra el campo de alturas LiDAR; `freeOrigin` saca el origen del rayo de ese campo, que difiere ~1 m de la malla.
-- *Detalle:* error geométrico proyectado en pantalla, reemplazo padre→hijos, descarte por frustum, una tesela demasiado basta cede el sitio al modelo LiDAR, límite de memoria (700 MB en escritorio, 220 MB en táctil) que rebaja el detalle si hace falta.
+- *Detalle:* error geométrico proyectado en pantalla, reemplazo padre→hijos, descarte por frustum, una tesela demasiado basta cede el sitio al modelo LiDAR, y límite de memoria (ver «Memoria»).
 - *Cobertura:* 57 km². `data/malla.png` marca las celdas cubiertas; fuera de ellas, o si el servicio falla, se ve el modelo LiDAR con fachadas procedurales.
 - *Altura:* se baja 0,45 m (desfase mediano con el LiDAR en zonas llanas).
 - *Sombras de la foto:* `unshade` lanza un rayo al sol del vuelo (acimut 210°, altura 49°; correlación de −0,25 a −0,56 en cinco zonas) y aclara lo que quedó en sombra.
+
+**Memoria.** En un móvil, pasarse hace que el sistema cierre la pestaña sin avisar.
+- *Carga:* las capas se descomprimen fila a fila (`rows` en `data.js`), sin copias enteras, y suben a la GPU de una en una. Quien añada capas debe seguir ese patrón.
+- *Malla 3D:* entre 110 y 600 MB según `navigator.deviceMemory` y si es táctil. `trim` estima lo que ocupará el detalle elegido y lo rebaja hasta que cabe; no descarga si no hay sitio. Las texturas ya vienen ajustadas a su nivel (~2 px por téxel): reducirlas solo emborrona.
+- *Ortofoto:* en táctil se usa `city_mini.webp` mientras la malla tapa la ciudad, y `city_lite.webp` si no (`syncOrtho`).
+- *Recuperación:* si la pestaña se cerró sola o se perdió la GPU, la siguiente carga usa `ahorro=1` (mitad de malla y menos resolución) y luego `ahorro=2` (sin malla). Se reinicia al cambiar la calidad en el menú. En segundo plano se suelta lo que no se ve.
 
 **Raymarching jerárquico** (`march` en `common.wgsl`). Recorre una pirámide de máximos (*maximum mipmaps*): en el vacío sube de nivel y salta kilómetros, cerca de algo baja y termina en bisección. Ese salto hace de *culling*: no se evalúa lo que está fuera de la vista, tapado o vacío. La pirámide debe ser conservadora (máximo 3×3 más el margen del filtro) o aparecerán agujeros.
 

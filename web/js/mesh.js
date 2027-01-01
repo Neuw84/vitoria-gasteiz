@@ -59,27 +59,35 @@ const box = (n, v) => {   // distancia a la caja, o -1 si queda fuera de la vist
   return Math.hypot(...d.map((c, i) => Math.max(0, Math.abs(c) - n.r[i])));
 };
 
+const RESERVE = 8 * 2 ** 20;   // lo que puede ocupar una tesela que aún se está descargando
 export class Mesh {
-  on = true; root = null; list = []; bytes = 0; loading = 0; down = 0; frame = 0; failed = false; key = '';
-  constructor(R, touch) {
-    this.R = R; this.budget = (touch ? 220 : 700) * 2 ** 20; this.base = this.tol = touch ? 22 : 14;
+  on = true; root = null; list = []; bytes = 0; loading = 0; down = 0; frame = 0; failed = false; top = { state: 0 }; key = '';
+  constructor(R, touch, mb) {
+    this.R = R; this.budget = mb * 2 ** 20; this.base = this.tol = touch ? 22 : 14; this.slots = touch ? 4 : 6;
+    R.onFull = () => { this.budget = Math.max(48 * 2 ** 20, Math.min(this.budget, this.bytes) * .7); };   // la GPU no da más de sí
   }
 
   async json(url, o) {
-    const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`);
+    const r = await fetch(url, { signal: AbortSignal.timeout(12000) }); if (!r.ok) throw new Error(`${url}: ${r.status}`);
     return readNode((await r.json()).root, url, o);
   }
 
   /** Elige las teselas para esta vista. Devuelve true si el conjunto ha cambiado. */
   update(v, px) {
-    if (!this.on || this.failed) { const c = this.list.length > 0; this.list = []; this.key = ''; return c; }
+    if (!this.on || this.failed) { const c = this.list.length > 0; this.list = []; this.key = ''; this.release(); return c; }
     this.frame++;
-    if (!this.root) { if (!this.loading) this.job({ state: 0 }, async () => { this.root = await this.json(ROOT, [0, 0, 0]); }); return false; }
-    this.want = []; this.k = px / (2 * v.ty);
+    if (!this.root) { if (!this.top.state) this.job(this.top, async () => { this.root = await this.json(ROOT, [0, 0, 0]); }); return false; }
+    if (v.p.some((c, i) => Math.abs(c - (this.at?.[i] ?? 1e9)) > .5)) { this.at = v.p; this.floor = this.base; }
+    this.want = []; this.goal = []; this.k = px / (2 * v.ty);
     this.list = this.visit(this.root, v, true) ?? [];
+    const poor = this.tol > this.base * 5; if (poor) this.list = [];   // no cabe un detalle digno: mejor el modelo LiDAR
     this.want.sort((a, b) => b.pri - a.pri);
-    for (const n of this.want) { if (this.loading >= 6) break; this.fetchNode(n); }
     this.trim();
+    for (const n of this.want) {
+      if (poor || this.loading >= this.slots) break;
+      if (!n.sub && this.bytes + (this.loading + 1) * RESERVE > this.budget) break;   // primero hay que hacer sitio
+      this.fetchNode(n);
+    }
     const key = this.list.map((n) => n.uri).join(); if (key === this.key) return false;
     this.key = key; return true;
   }
@@ -87,17 +95,18 @@ export class Mesh {
   /** Reemplazo jerárquico: los hijos sustituyen al padre solo cuando cubren toda su parte visible. null = aún sin cobertura: se ve el modelo LiDAR. */
   visit(n, v, ask) {
     const d = box(n, v); if (d < 0) return [];
-    n.used = this.frame; n.pri = n.err * this.k / Math.max(d, 1);
+    n.pri = n.err * this.k / Math.max(d, 1);
     const fine = n.pri <= this.tol || (!n.kids.length && !n.sub);
     const below = (a) => { let out = []; for (const k of n.kids) { const r = this.visit(k, v, a); if (r && out) out.push(...r); else out = null; } return out; };
     if (!fine) {
       if (n.sub && ask) this.want.push(n);
       if (n.kids.length) { const r = below(ask); if (r) return r; }
-      if (n.pri > this.tol * ROUGH) return null;
+      if (n.pri > this.base * ROUGH) return null;
       if (n.tile) return [n];
-      if (ask && n.uri && n.lv % 2 === 0) this.want.push(n);   // niveles intermedios alternos: cobertura rápida
+      if (ask && n.uri && n.lv % 2 === 0 && !this.tight) this.want.push(n);   // niveles intermedios alternos: cobertura rápida
       return null;
     }
+    if (ask) { n.used = this.frame; this.goal.push(n); }
     if (n.tile) return [n];
     if (ask) this.want.push(n);
     return n.kids.length ? below(false) : null;   // al alejarse, sirve el detalle que ya estaba cargado
@@ -108,7 +117,7 @@ export class Mesh {
     try { await f(); n.state = 0; n.tries = 0; }
     catch (e) {
       n.tries = (n.tries ?? 0) + 1;
-      if (!this.root) { this.failed = true; console.warn('Malla 3D no disponible, se usan las fachadas procedurales:', e.message); }
+      if (n === this.top && n.tries > 2) { this.failed = true; console.warn('Malla 3D no disponible, se usan las fachadas procedurales:', e.message); }
       else { n.state = 2; if (n.tries < 4) setTimeout(() => { n.state = 0; }, 1500 * 2 ** n.tries); }
     } finally { this.loading--; }
   }
@@ -117,23 +126,36 @@ export class Mesh {
     if (n.state) return;
     if (n.sub) return this.job(n, async () => { const { url, o } = n.sub, k = await this.json(url, o); n.kids = [k]; n.sub = null; });
     return this.job(n, async () => {
-      const r = await fetch(n.uri); if (!r.ok) throw new Error(`${n.uri}: ${r.status}`);
+      const r = await fetch(n.uri, { signal: AbortSignal.timeout(40000) }); if (!r.ok) throw new Error(`${n.uri}: ${r.status}`);
       const buf = await r.arrayBuffer(); this.down += buf.byteLength;
+      if (!this.on) return;
       const g = readGlb(buf), img = await createImageBitmap(g.image, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
       const bytes = img.width * img.height * 5.34 + g.vert.byteLength + g.index.byteLength;
       n.tile = this.R.addTile({ ...g, img, bytes }); img.close(); this.bytes += bytes; (this.ready ??= new Set()).add(n);
     });
   }
 
-  /** Mantiene la memoria bajo el límite: descarta lo menos usado y, si no basta, rebaja el detalle. */
+  drop(n) { this.R.freeTile(n.tile); this.bytes -= n.tile.bytes; n.tile = null; this.ready.delete(n); }
+  /** Suelta todo lo que no se está dibujando (pestaña oculta o capa apagada). */
+  release() { const use = new Set(this.list); for (const n of this.ready ?? []) if (!use.has(n)) this.drop(n); }
+
+  /**
+   * Mantiene la memoria bajo el límite. `goal` son las teselas del detalle elegido, estén o no cargadas: si no van a
+   * caber se rebaja el detalle; si caben pero falta sitio, se suelta el resto, primero lo que no se ve.
+   */
   trim() {
-    const drop = (n) => { this.R.freeTile(n.tile); this.bytes -= n.tile.bytes; n.tile = null; this.ready.delete(n); };
-    if (this.bytes > this.budget) {
-      const old = [...this.ready].filter((n) => n.used < this.frame).sort((a, b) => a.used - b.used);
-      for (const n of old) { if (this.bytes <= this.budget * .9) break; drop(n); }
-      if (this.bytes > this.budget) this.tol = Math.min(this.tol * 1.05, 120);
+    const mean = this.ready?.size ? this.bytes / this.ready.size : RESERVE, limit = this.budget - RESERVE;
+    const size = this.goal.reduce((s, n) => s + (n.tile?.bytes ?? mean), 0);
+    this.tight = size > this.budget * .5;
+    if (size > limit) this.floor = this.tol = Math.min(this.tol * 1.04, 400);
+    else if (size < limit * .65 && this.tol > this.floor) this.tol = Math.max(this.floor, this.tol * .97);   // `floor` evita oscilar con la cámara quieta
+    const room = this.goal.some((n) => !n.tile && !n.state) ? RESERVE * (this.loading + 1) : 0;
+    if (this.bytes + room <= this.budget) return;
+    const shown = new Set(this.list), old = [...this.ready].filter((n) => n.used < this.frame).sort((a, b) => shown.has(a) - shown.has(b) || a.used - b.used);
+    for (const n of old) {
+      if (shown.has(n)) { if (size > limit) break; this.list = []; }   // un momento de modelo LiDAR mientras entra lo nuevo
+      this.drop(n);
+      if (this.bytes + room <= this.budget) break;
     }
-    const use = this.list.reduce((s, n) => s + n.tile.bytes, 0);
-    if (this.tol > this.base && use < this.budget * .35) this.tol = Math.max(this.base, this.tol * .98);
   }
 }

@@ -59,7 +59,7 @@ export function sunTimes(date) {
 }
 
 export class World {
-  constructor({ city, reg, noise, roofF, ...d }) { Object.assign(this, d); }
+  constructor({ city, reg, noise, roofFull, mask, ...d }) { Object.assign(this, d); }
   city(x, z) { return Math.max(Math.abs(x), Math.abs(z)) < 4096; }
   ground(x, z) {
     const c = this.city(x, z), a = c ? this.cityDtm : this.regDtm;

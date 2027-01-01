@@ -1,4 +1,6 @@
 // Dos implementaciones del mismo renderizador: WebGPU (WGSL) y WebGL2 (GLSL traducido con naga).
+import { toHalf } from './data.js';
+
 const shader = async (n) => {
   const r = await fetch(new URL(`../shaders/${n}`, import.meta.url));
   if (!r.ok) throw new Error('Shader no encontrado: ' + n);
@@ -27,9 +29,9 @@ function layers(d) {
     { b: 3, fmt: 'rgba8unorm', n: 4096, data: d.obj },
     { b: 4, fmt: 'r8unorm', n: d.sdfN, data: d.sdf },
     { b: 5, fmt: 'rg8unorm', n: 2048, data: d.cov },
-    { b: 6, fmt: 'srgb', n: d.city[0].width * (d.city.length > 1 ? 2 : 1), images: d.city },
-    { b: 7, fmt: 'srgb', n: d.reg.width, images: [d.reg] },
-    { b: 13, fmt: 'r16float', n: d.roofN, data: d.roofF },
+    { b: 6, fmt: 'srgb', n: d.cityN, images: d.city },
+    { b: 7, fmt: 'srgb', n: d.regN, images: d.reg },
+    { b: 13, fmt: 'r16float', n: d.roofN, get data() { return toHalf(d.roofFull, d.meta.qz); } },
     { b: 16, fmt: 'r8unorm', n: 512, data: d.mask },
     { b: 10, fmt: 'rg8unorm', n: d.noiseN, data: d.noise, vol: true },
   ];
@@ -84,22 +86,36 @@ class WebGPU {
     return this;
   }
 
-  upload(data) {
+  /** Sube las capas de una en una; cada imagen se decodifica, se copia y se libera antes de la siguiente. */
+  async upload(data) {
+    this.tex = {}; this.raw = {};
+    for (const l of layers(data)) await this.put(l);
+  }
+  /** Cambia la ortofoto de la ciudad por otra de lado `n`. */
+  async setCity(n, get) {
+    const old = this.raw[6]; await this.put({ b: 6, fmt: 'srgb', n, images: [get] });
+    await this.dev.queue.onSubmittedWorkDone(); old.destroy();
+  }
+
+  async put(l) {
     const D = this.dev, U = GPUTextureUsage;
-    this.tex = {};
-    for (const l of layers(data)) {
-      const srgb = l.fmt === 'srgb', mips = srgb ? Math.log2(l.n) + 1 : l.layers ? l.layers[0].length : 1;
-      const t = D.createTexture({
-        size: [l.n, l.n, l.vol ? l.n : l.layers ? l.layers.length : 1], dimension: l.vol ? '3d' : '2d', mipLevelCount: mips,
-        format: srgb ? 'rgba8unorm-srgb' : l.fmt, usage: U.TEXTURE_BINDING | U.COPY_DST | (srgb ? U.RENDER_ATTACHMENT : 0) });
-      if (srgb) {
-        l.images.forEach((im, i) => D.queue.copyExternalImageToTexture({ source: im }, { texture: t, origin: [(i & 1) * im.width, (i >> 1) * im.width] }, [im.width, im.height]));
-        this.mips(t, mips);
-      } else if (l.layers) {
-        l.layers.forEach((lv, z) => lv.forEach((a, m) => D.queue.writeTexture({ texture: t, mipLevel: m, origin: [0, 0, z] }, a, { bytesPerRow: (l.n >> m) * 2, rowsPerImage: l.n >> m }, [l.n >> m, l.n >> m])));
-      } else D.queue.writeTexture({ texture: t }, l.data, { bytesPerRow: l.n * BPP[l.fmt], rowsPerImage: l.n }, [l.n, l.n, l.vol ? l.n : 1]);
-      this.tex[l.b] = t.createView(l.layers ? { dimension: '2d-array' } : {});
-    }
+    const srgb = l.fmt === 'srgb', mips = srgb ? Math.log2(l.n) + 1 : l.layers ? l.layers[0].length : 1;
+    const t = D.createTexture({
+      size: [l.n, l.n, l.vol ? l.n : l.layers ? l.layers.length : 1], dimension: l.vol ? '3d' : '2d', mipLevelCount: mips,
+      format: srgb ? 'rgba8unorm-srgb' : l.fmt, usage: U.TEXTURE_BINDING | U.COPY_DST | (srgb ? U.RENDER_ATTACHMENT : 0) });
+    if (srgb) {
+      for (const [i, get] of l.images.entries()) {
+        const im = await get();
+        D.queue.copyExternalImageToTexture({ source: im }, { texture: t, origin: [(i & 1) * im.width, (i >> 1) * im.width] }, [im.width, im.height]);
+        await D.queue.onSubmittedWorkDone(); im.close();
+      }
+      this.mips(t, mips);
+    } else if (l.layers) {
+      l.layers.forEach((lv, z) => lv.forEach((a, m) => D.queue.writeTexture({ texture: t, mipLevel: m, origin: [0, 0, z] }, a, { bytesPerRow: (l.n >> m) * 2, rowsPerImage: l.n >> m }, [l.n >> m, l.n >> m])));
+    } else D.queue.writeTexture({ texture: t }, l.data, { bytesPerRow: l.n * BPP[l.fmt], rowsPerImage: l.n }, [l.n, l.n, l.vol ? l.n : 1]);
+    this.tex[l.b] = t.createView(l.layers ? { dimension: '2d-array' } : {});
+    this.raw[l.b] = t;
+    await D.queue.onSubmittedWorkDone();   // vacía las colas de copia
   }
 
   mips(t, n) {
@@ -119,10 +135,13 @@ class WebGPU {
       const b = D.createBuffer({ size: (data.byteLength + 3) & ~3, usage, mappedAtCreation: true });
       new Uint8Array(b.getMappedRange()).set(new Uint8Array(data.buffer ?? data)); b.unmap(); return b;
     };
+    D.pushErrorScope('out-of-memory');
     const mips = Math.floor(Math.log2(Math.max(img.width, img.height))) + 1;
     const t = D.createTexture({ size: [img.width, img.height], mipLevelCount: mips, format: 'rgba8unorm-srgb', usage: U.TEXTURE_BINDING | U.COPY_DST | U.RENDER_ATTACHMENT });
     D.queue.copyExternalImageToTexture({ source: img }, { texture: t }, [img.width, img.height]); this.mips(t, mips);
-    return { bytes, t, v: buf(vert, GPUBufferUsage.VERTEX), i: buf(index, GPUBufferUsage.INDEX), n: index.length, f: index.BYTES_PER_ELEMENT === 4 ? 'uint32' : 'uint16',
+    const v = buf(vert, GPUBufferUsage.VERTEX), i = buf(index, GPUBufferUsage.INDEX);
+    D.popErrorScope().then((e) => { if (e) this.onFull?.(); });
+    return { bytes, t, v, i, n: index.length, f: index.BYTES_PER_ELEMENT === 4 ? 'uint32' : 'uint16',
       g: D.createBindGroup({ layout: this.meshL[0], entries: [{ binding: 0, resource: { buffer: this.u.scene } }, { binding: 20, resource: { buffer: this.u.tiles, size: 16 } },
         { binding: 21, resource: t.createView() }, { binding: 22, resource: this.aniso }] }) };
   }
@@ -209,27 +228,38 @@ class WebGL2 {
     return this;
   }
 
-  upload(data) {
+  /** Sube las capas de una en una; cada imagen se decodifica, se copia y se libera antes de la siguiente. */
+  async upload(data) {
     const g = this.g;
     this.tex = {};
     g.pixelStorei(g.UNPACK_ALIGNMENT, 1);
     g.pixelStorei(g.UNPACK_COLORSPACE_CONVERSION_WEBGL, g.NONE);
+    for (const l of layers(data)) await this.put(l);
+  }
+  async setCity(n, get) { const old = this.tex[6]; await this.put({ b: 6, fmt: 'srgb', n, images: [get] }); this.g.deleteTexture(old[1]); }
+
+  async put(l) {
+    const g = this.g;
     const F = { r16float: [g.R16F, g.RED, g.HALF_FLOAT], r16uint: [g.R16UI, g.RED_INTEGER, g.UNSIGNED_SHORT], rgba8unorm: [g.RGBA8, g.RGBA, g.UNSIGNED_BYTE], r8unorm: [g.R8, g.RED, g.UNSIGNED_BYTE], rg8unorm: [g.RG8, g.RG, g.UNSIGNED_BYTE], srgb: [g.SRGB8_ALPHA8, g.RGBA, g.UNSIGNED_BYTE] };
-    for (const l of layers(data)) {
-      const T = l.vol ? g.TEXTURE_3D : l.layers ? g.TEXTURE_2D_ARRAY : g.TEXTURE_2D, [i, f, t] = F[l.fmt], tex = g.createTexture();
-      g.activeTexture(g.TEXTURE0); g.bindTexture(T, tex);
-      const mips = l.fmt === 'srgb' ? Math.log2(l.n) + 1 : l.layers ? l.layers[0].length : 1;
-      if (T === g.TEXTURE_2D) g.texStorage2D(T, mips, i, l.n, l.n); else g.texStorage3D(T, mips, i, l.n, l.n, l.vol ? l.n : 2);
-      if (l.images) { l.images.forEach((im, k) => g.texSubImage2D(T, 0, (k & 1) * im.width, (k >> 1) * im.width, f, t, im)); g.generateMipmap(T); }
-      else if (l.layers) l.layers.forEach((lv, z) => lv.forEach((a, m) => g.texSubImage3D(T, m, 0, 0, z, l.n >> m, l.n >> m, 1, f, t, a)));
-      else if (l.vol) g.texSubImage3D(T, 0, 0, 0, 0, l.n, l.n, l.n, f, t, l.data);
-      else g.texSubImage2D(T, 0, 0, 0, l.n, l.n, f, t, l.data);
-      const ui = l.fmt === 'r16uint', w = l.vol ? g.REPEAT : g.CLAMP_TO_EDGE;
-      g.texParameteri(T, g.TEXTURE_MIN_FILTER, ui ? g.NEAREST_MIPMAP_NEAREST : mips > 1 ? g.LINEAR_MIPMAP_LINEAR : g.LINEAR);
-      g.texParameteri(T, g.TEXTURE_MAG_FILTER, ui ? g.NEAREST : g.LINEAR);
-      for (const k of [g.TEXTURE_WRAP_S, g.TEXTURE_WRAP_T, g.TEXTURE_WRAP_R]) g.texParameteri(T, k, w);
-      this.tex[l.b] = [T, tex];
+    const T = l.vol ? g.TEXTURE_3D : l.layers ? g.TEXTURE_2D_ARRAY : g.TEXTURE_2D, [i, f, t] = F[l.fmt], tex = g.createTexture();
+    g.activeTexture(g.TEXTURE0); g.bindTexture(T, tex);
+    const mips = l.fmt === 'srgb' ? Math.log2(l.n) + 1 : l.layers ? l.layers[0].length : 1;
+    if (T === g.TEXTURE_2D) g.texStorage2D(T, mips, i, l.n, l.n); else g.texStorage3D(T, mips, i, l.n, l.n, l.vol ? l.n : 2);
+    if (l.images) {
+      for (const [k, get] of l.images.entries()) {
+        const im = await get(); g.activeTexture(g.TEXTURE0); g.bindTexture(T, tex);
+        g.texSubImage2D(T, 0, (k & 1) * im.width, (k >> 1) * im.width, f, t, im); im.close();
+      }
+      g.generateMipmap(T);
     }
+    else if (l.layers) l.layers.forEach((lv, z) => lv.forEach((a, m) => g.texSubImage3D(T, m, 0, 0, z, l.n >> m, l.n >> m, 1, f, t, a)));
+    else if (l.vol) g.texSubImage3D(T, 0, 0, 0, 0, l.n, l.n, l.n, f, t, l.data);
+    else g.texSubImage2D(T, 0, 0, 0, l.n, l.n, f, t, l.data);
+    const ui = l.fmt === 'r16uint', w = l.vol ? g.REPEAT : g.CLAMP_TO_EDGE;
+    g.texParameteri(T, g.TEXTURE_MIN_FILTER, ui ? g.NEAREST_MIPMAP_NEAREST : mips > 1 ? g.LINEAR_MIPMAP_LINEAR : g.LINEAR);
+    g.texParameteri(T, g.TEXTURE_MAG_FILTER, ui ? g.NEAREST : g.LINEAR);
+    for (const k of [g.TEXTURE_WRAP_S, g.TEXTURE_WRAP_T, g.TEXTURE_WRAP_R]) g.texParameteri(T, k, w);
+    this.tex[l.b] = [T, tex]; g.flush(); await new Promise((r) => setTimeout(r, 0));
   }
 
   addTile({ vert, index, img, bytes }) {
@@ -243,6 +273,7 @@ class WebGL2 {
     g.texStorage2D(g.TEXTURE_2D, Math.floor(Math.log2(Math.max(img.width, img.height))) + 1, g.SRGB8_ALPHA8, img.width, img.height);
     g.texSubImage2D(g.TEXTURE_2D, 0, 0, 0, g.RGBA, g.UNSIGNED_BYTE, img); g.generateMipmap(g.TEXTURE_2D);
     for (const [k, x] of [[g.TEXTURE_MIN_FILTER, g.LINEAR_MIPMAP_LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, x);
+    for (let e; (e = g.getError()) && e !== g.CONTEXT_LOST_WEBGL;) if (e === g.OUT_OF_MEMORY) this.onFull?.();
     if (this.aniso) g.texParameterf(g.TEXTURE_2D, this.aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
     return { bytes, a, v, i, t, n: index.length, f: index.BYTES_PER_ELEMENT === 4 ? g.UNSIGNED_INT : g.UNSIGNED_SHORT };
   }
