@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Vitoria-Gasteiz 3D: sol y sombra</title>
+<meta name="claude:search" content="Mapa 3D interactivo de Vitoria-Gasteiz y alrededores con sombras solares por hora y fecha, nubes volumétricas, horas de sol y año de construcción de los edificios. Se navega como un globo terráqueo virtual, parecido a Google Earth.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Mapa 3D abierto de Vitoria-Gasteiz con raymarching, sombras solares reales y cielo según Euskalmet.">
+<meta name="theme-color" content="#16211d">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="Mapa 3D de Vitoria-Gasteiz. Arrastra para moverte, dos dedos o botón derecho para girar."></canvas>
+<canvas id="over" aria-hidden="true"></canvas>
+<div id="labels" aria-hidden="true"></div>
+
+<header id="top">
+  <div class="brand"><h1>Vitoria-Gasteiz</h1><p id="wx" role="status">Cargando el cielo…</p></div>
+  <nav class="tools" aria-label="Controles del mapa">
+    <button id="north" title="Norte arriba" aria-label="Orientar al norte"><svg viewBox="0 0 24 24"><path d="M12 3l5 9h-10z" fill="currentColor"/><path d="M12 21l-5-9h10z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+    <button id="menuBtn" aria-expanded="false" aria-controls="menu" aria-label="Capas, cielo y lugares"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 4l9 5-9 5-9-5zM3.5 13.5L12 18l8.5-4.5"/></svg></button>
+  </nav>
+</header>
+
+<aside id="menu" hidden>
+  <section><h2>Ver</h2>
+    <div class="seg" id="modes" role="radiogroup" aria-label="Modo de visualización">
+      <button role="radio" aria-checked="true" data-mode="0">Natural</button>
+      <button role="radio" aria-checked="false" data-mode="1">Horas de sol</button>
+      <button role="radio" aria-checked="false" data-mode="2">Año</button>
+    </div>
+    <label class="check"><input type="checkbox" id="path"> Trayectoria del sol</label>
+    <label class="check"><input type="checkbox" id="names" checked> Nombres</label>
+  </section>
+  <section><h2>Cielo</h2>
+    <div id="days" class="days"></div>
+    <label class="range">Nubes <input type="range" id="cover" min="0" max="100"><output id="coverOut"></output></label>
+    <label class="range">Niebla <input type="range" id="fog" min="0" max="100"><output id="fogOut"></output></label>
+  </section>
+  <section><h2>Ir a</h2><div id="places" class="places"></div></section>
+  <section class="foot">
+    <label class="range">Calidad <select id="quality"><option value="auto">Automática</option><option value="hd">Alta (1 m)</option><option value="lite">Ligera</option></select></label>
+    <p id="stats"></p>
+    <p>Datos CC BY 4.0: <a href="https://www.geo.euskadi.eus" rel="noopener">geoEuskadi</a>, Gobierno Vasco · Catastro de la Diputación Foral de Álava · PNOA e IGN, scne.es · <a href="https://www.euskalmet.euskadi.eus" rel="noopener">Euskalmet</a></p>
+  </section>
+</aside>
+
+<aside id="info" hidden aria-live="polite"></aside>
+<div id="legend" hidden></div>
+
+<footer id="dock">
+  <div class="row">
+    <button id="play" aria-pressed="false" aria-label="Animar el día"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button>
+    <strong id="clock">12:00</strong>
+    <span id="sunpos"></span>
+    <input type="date" id="date" aria-label="Fecha">
+    <button id="now" class="txt">Ahora</button>
+  </div>
+  <div id="curveBox"><canvas id="curve" aria-hidden="true"></canvas><input id="time" type="range" min="0" max="1439" step="1" aria-label="Hora del día"></div>
+</footer>
+
+<div id="load"><div><h2>Vitoria-Gasteiz</h2><p id="loadMsg">Descargando relieve, tejados y ortofoto…</p><progress id="bar" max="1" value="0"></progress></div></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,288 @@
+"""Convierte los datos en bruto en texturas compactas para el visor.
+
+Uso: python tools/bake.py <raw> <bta> <salida>
+
+Salidas (norte arriba, todas con gradiente 2D + gzip salvo las ortofotos):
+  city_dtm   2048² u16  terreno, 4 m/px, cota = BASE + v*0.05
+  city_roof  4096² u16  altura de cubierta sobre el terreno (×0.05 m), 2 m/px
+  city_roof_hd 8192² igual a 1 m/px, para calidad alta
+  city_obj   4096² rgba orientación de fachada, árbol (×0.2 m), año-1800 | agua fuera de edificio, plantas
+  city_sdf   8192² u8   distancia con signo a la huella del edificio, 1 m/px, (v-128)/32 m
+  reg_dtm    2048² u16  terreno, 20 m/px
+  reg_cov    2048² rg   vegetación (×0.2 m), agua
+"""
+import sys, os, json, gzip
+import numpy as np
+from concurrent.futures import ProcessPoolExecutor
+from scipy import ndimage as ndi
+from PIL import Image
+import rasterio
+from rasterio.features import rasterize
+from rasterio.transform import from_origin
+import shapefile
+from config import CITY, REGION, ATTRIBUTION
+
+RAW, BTA, OUT = sys.argv[1:4]
+BASE, QZ, QTREE, SDF_K = 150.0, 0.05, 0.2, 32
+Image.MAX_IMAGE_PIXELS = None
+
+
+def log(*a): print(*a, flush=True)
+
+
+def mosaic(prefix, n, px):
+    out = np.zeros((n * px, n * px), np.float32)
+    for j in range(n):
+        for i in range(n):
+            with rasterio.open(f"{RAW}/{prefix}_{i}_{j}.tif") as r:
+                a = r.read(1, out_shape=(px, px), resampling=rasterio.enums.Resampling.bilinear).astype(np.float32)
+            r0 = (n - 1 - j) * px
+            out[r0:r0 + px, i * px:(i + 1) * px] = a
+    return out
+
+
+def fill(a, bad):
+    if bad.any():
+        idx = ndi.distance_transform_edt(bad, return_distances=False, return_indices=True)
+        a = a[tuple(idx)]
+    return a
+
+
+def block(a, k, f=np.mean):
+    h, w = a.shape
+    return f(a.reshape(h // k, k, w // k, k), axis=(1, 3))
+
+
+def save(name, a):
+    """Predictor de gradiente (izq + arriba - diagonal) por canal, planos de bytes y gzip."""
+    a = np.atleast_3d(a)
+    planes = []
+    for c in range(a.shape[2]):
+        v = a[..., c].astype(np.int32)
+        d = v.copy()
+        d[:, 1:] -= v[:, :-1]
+        e = d.copy()
+        e[1:] -= d[:-1]
+        if a.dtype == np.uint16:
+            e = e.astype(np.int16).astype(np.int32)
+            z = ((e << 1) ^ (e >> 31)) & 0xFFFF
+            planes += [(z & 255).astype(np.uint8), (z >> 8).astype(np.uint8)]
+        else:
+            planes.append((e & 255).astype(np.uint8))
+    data = gzip.compress(b"".join(p.tobytes() for p in planes), 9, mtime=0)
+    with open(f"{OUT}/{name}.bin", "wb") as f:
+        f.write(data)
+    log(name, a.shape, a.dtype, f"{len(data)/1e6:.2f} MB")
+
+
+def sdf_tile(args):
+    shapes, x0, ytop = args
+    T, P, K = 1024, 4, 4                       # m de tesela, m de margen, submuestras por metro
+    n = (T + 2 * P) * K
+    if not shapes:
+        return np.zeros((T, T), np.uint8)
+    m = rasterize(shapes, (n, n), transform=from_origin(x0 - P, ytop + P, 1 / K, 1 / K), dtype=np.uint8)
+    if not m.any():
+        return np.zeros((T, T), np.uint8)
+    d = (ndi.distance_transform_edt(m) - ndi.distance_transform_edt(1 - m)) / K
+    d = block(d[P * K:-P * K, P * K:-P * K], K)
+    return np.clip(np.round(d * 4) / 4 * SDF_K + 128, 0, 255).astype(np.uint8)
+
+
+def planar(z, m, win):
+    """Filtro de Kuwahara con planos: cada píxel adopta el plano de la ventana vecina que mejor
+    ajusta. Elimina el ruido LiDAR y conserva cumbreras, aleros y saltos entre cubiertas."""
+    r = win // 2
+    k0, k1 = np.ones(win, np.float32), np.arange(-r, r + 1, dtype=np.float32)
+    k2 = k1 * k1
+    cor = lambda a, ky, kx: ndi.correlate1d(ndi.correlate1d(a, ky, axis=0, mode="nearest"), kx, axis=1, mode="nearest")
+    m = m.astype(np.float32)
+    ref = np.where(m > 0, z, 0)
+    S, X, Y = cor(m, k0, k0) + 1e-3, cor(m, k0, k1), cor(m, k1, k0)
+    XX, YY, XY = cor(m, k0, k2), cor(m, k2, k0), cor(m, k1, k1)
+    Z, XZ, YZ, ZZ = cor(ref, k0, k0), cor(ref, k0, k1), cor(ref, k1, k0), cor(ref * ref, k0, k0)
+    mz = Z / S
+    cxx, cyy, cxy = XX - X * X / S + .5, YY - Y * Y / S + .5, XY - X * Y / S
+    cxz, cyz = XZ - X * mz, YZ - Y * mz
+    det = cxx * cyy - cxy * cxy
+    a, b = (cxz * cyy - cyz * cxy) / det, (cyz * cxx - cxz * cxy) / det
+    c = mz - a * X / S - b * Y / S
+    var = np.maximum(ZZ / S - mz * mz - (a * cxz + b * cyz) / S, 0) + 2.0 / S
+    best, out = np.full_like(z, 1e9), z.copy()
+    for dy in (-r, 0, r):
+        for dx in (-r, 0, r):
+            sh = lambda q: np.roll(q, (-dy, -dx), (0, 1))
+            v = sh(var) * (1 if dx or dy else .85)
+            t = v < best
+            best = np.where(t, v, best)
+            out = np.where(t, sh(c) - sh(a) * dx - sh(b) * dy, out)
+    return np.where(m > 0, out, z), best
+
+
+def planar_tile(args):
+    z, m = args
+    if not m.any():
+        return z[32:-32, 32:-32]
+    lo, hi = ndi.minimum_filter(z, 5), ndi.maximum_filter(z, 5)
+    base = z
+    z = planar(z, m, 5)[0]
+    done = np.zeros(z.shape, bool)
+    out = z.copy()
+    for win, rms in ((17, .22), (11, .26), (7, .35), (5, 99)):   # el plano más grande que aún ajusta bien
+        f, v = planar(base, m, win)
+        ok = ~done & (v - 2.0 / win ** 2 < rms * rms)
+        out[ok] = f[ok]; done |= ok
+    z = np.clip(planar(np.clip(out, lo, hi), m, 5)[0], lo, hi)
+    return z[32:-32, 32:-32]
+
+
+def facades(feats, top, x0):
+    """Orientación (0-180° → 1-255) del muro más próximo, a 2 m."""
+    segs = []
+    for f in feats:
+        g = f["geometry"]
+        for poly in ([g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"]):
+            for ring in poly:
+                p = np.array(ring)[:, :2]
+                d = np.diff(p, axis=0)
+                for q0, q1, v, l in zip(p[:-1], p[1:], d, np.hypot(*d.T)):
+                    if l > .3:
+                        a = np.degrees(np.arctan2(-v[1], v[0])) % 180     # ejes del mundo: z = sur
+                        segs.append((l, {"type": "LineString", "coordinates": [q0.tolist(), q1.tolist()]}, int(round(a / 180 * 254)) + 1))
+    segs.sort(key=lambda s: s[0])                                          # mandan los muros largos
+    im = rasterize(((s[1], s[2]) for s in segs), (8192, 8192), transform=from_origin(x0, top, 1, 1), dtype=np.uint8)
+    idx = ndi.distance_transform_edt(im == 0, return_distances=False, return_indices=True)
+    return im[tuple(idx)][::2, ::2]
+
+
+def water(box, n):
+    shp = []
+    bb = [box["x0"], box["y0"], box["x0"] + box["size"], box["y0"] + box["size"]]
+    for name in ("BTA_HID_AGUAS_A", "BTA_HID_CORRIENTES_A"):
+        r = shapefile.Reader(f"{BTA}/{name}/{name}_5000", encoding="utf-8", encodingErrors="replace")
+        shp += [s.__geo_interface__ for s in r.iterShapes(bbox=bb) if s.points]
+    k = 2
+    m = rasterize(shp, (n * k, n * k), transform=from_origin(bb[0], bb[3], box["size"] / n / k, box["size"] / n / k), dtype=np.uint8)
+    return (block(m.astype(np.float32), k) * 255).astype(np.uint8)
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    c, r = CITY, REGION
+    # --- región
+    reg = mosaic("reg_mdt", 4, 512)
+    reg = fill(reg, ~((reg > 50) & (reg < 2000)))
+    veg = np.clip(mosaic("reg_veg", 4, 512), 0, 45)
+    log("región", reg.min(), reg.max(), "veg media", veg.mean())
+    # --- ciudad
+    mdt, mds = mosaic("city_mdt", 4, 2048), mosaic("city_mds", 4, 2048)
+    bad = ~((mdt > 300) & (mdt < 1600))
+    log("vacíos MDT %.4f MDS %.4f" % (bad.mean(), (~((mds > 300) & (mds < 1600))).mean()))
+    mdt = fill(mdt, bad)
+    nd = np.where((mds > 300) & (mds < 1600), mds - mdt, 0)
+    dtm = block(mdt, 4)
+    # fundido del borde con el nivel regional, con la misma interpolación bilineal que el shader
+    n = 2048
+    px = (np.arange(n) + .5) * 4
+    gx = (c["x0"] - r["x0"] + px) / 20 - .5
+    gy = (r["y0"] + r["size"] - (c["y0"] + c["size"]) + px) / 20 - .5
+    low = ndi.map_coordinates(reg, np.meshgrid(gy, gx, indexing="ij"), order=1)
+    log("desfase vertical ciudad-región", np.median(dtm - low), np.std(dtm - low))
+    e = np.minimum(px, 8192 - px)
+    w = np.clip((np.minimum.outer(e, e) - 8) / 250, 0, 1)
+    dtm = low + (dtm - low) * (w * w * (3 - 2 * w))
+    save("city_dtm", np.round((dtm - BASE) / QZ).astype(np.uint16))
+    save("reg_dtm", np.round((reg - BASE) / QZ).clip(0).astype(np.uint16))
+
+    # --- edificios
+    with open(f"{RAW}/buildings.json") as f:
+        feats = json.load(f)["features"]
+    feats = [f for f in feats if f["geometry"] and (f["properties"]["numberOfFloorsAboveGround"] or 0) > 0]
+    top = c["y0"] + c["size"]
+    jobs, boxes = [], []
+    for f in feats:
+        g = f["geometry"]
+        ring = np.array(g["coordinates"][0] if g["type"] == "Polygon" else g["coordinates"][0][0])[:, :2]
+        boxes.append([*ring.min(0), *ring.max(0)] if g["type"] == "Polygon" else
+                     [*np.min([np.array(p[0])[:, :2].min(0) for p in g["coordinates"]], 0),
+                      *np.max([np.array(p[0])[:, :2].max(0) for p in g["coordinates"]], 0)])
+    boxes = np.array(boxes)
+    for j in range(8):
+        for i in range(8):
+            x, y = c["x0"] + i * 1024, top - j * 1024
+            hit = (boxes[:, 0] < x + 1030) & (boxes[:, 2] > x - 6) & (boxes[:, 1] < y + 6) & (boxes[:, 3] > y - 1030)
+            jobs.append(([feats[k]["geometry"] for k in np.flatnonzero(hit)], x, y))
+    sdf = np.zeros((8192, 8192), np.uint8)
+    with ProcessPoolExecutor(4) as ex:
+        for k, t in enumerate(ex.map(sdf_tile, jobs)):
+            j, i = divmod(k, 8)
+            sdf[j * 1024:j * 1024 + 1024, i * 1024:i * 1024 + 1024] = t
+    save("city_sdf", sdf)
+
+    ids = rasterize(((f["geometry"], k + 1) for k, f in enumerate(feats)), (8192, 8192),
+                    transform=from_origin(c["x0"], top, 1, 1), dtype=np.int32)
+    lab = np.arange(1, len(feats) + 1)
+    inside = np.where(ndi.minimum_filter(ids, 3) == ids, ids, 0)
+    med = ndi.median(nd, inside, lab)
+    med = np.nan_to_num(med)
+    floors = np.array([f["properties"]["numberOfFloorsAboveGround"] for f in feats])
+    cat = np.array([f["properties"]["heightAboveGround"] or 0 for f in feats], float)
+    cat = np.where(cat > 0, cat, floors * 3.0)
+    year = np.array([int((f["properties"]["dateOfConstruction"] or "0")[:4]) for f in feats])
+    new = (med < 2) | (med > 5 * cat + 15)     # demolido/posterior al vuelo: se usa la altura catastral
+    log("edificios", len(feats), "sin volumen LiDAR", new.sum(), "altura máx", med.max(), "años", np.percentile(year[year > 0], [0, 5, 50, 95, 100]))
+    lut = lambda a: np.concatenate([[0], a])
+    roof = ndi.median_filter(nd, 3)
+    m = lut(med)[ids]
+    roof = np.where(lut(new)[ids] > 0, lut(cat)[ids], np.clip(roof, np.maximum(2.2, m * .45), m * 2.2 + 12))
+    deep = np.where(ndi.minimum_filter(ids, 5) == ids, ids, 0)     # sin el borde de 2 m, donde el LiDAR mezcla calle y alero
+    core = (deep > 0) | ((inside > 0) & (ndi.maximum_filter(deep, 5) == 0)) | ((ids > 0) & (ndi.maximum_filter(inside, 3) == 0))
+    near = ndi.distance_transform_edt(~core, return_distances=False, return_indices=True)
+    nr = tuple(near)
+    roof, ids_near = roof[nr], ids[nr]
+    dil = ndi.binary_dilation(ids > 0, iterations=6)
+    P = 32
+    rp, dp = np.pad(roof, P, mode="edge").astype(np.float32), np.pad(dil, P)
+    cut = [(slice(j, j + 1024 + 2 * P), slice(i, i + 1024 + 2 * P)) for j in range(0, 8192, 1024) for i in range(0, 8192, 1024)]
+    with ProcessPoolExecutor(4) as ex:
+        for k, t in enumerate(ex.map(planar_tile, [(rp[c_], dp[c_]) for c_ in cut])):
+            j, i = divmod(k, 8)
+            roof[j * 1024:j * 1024 + 1024, i * 1024:i * 1024 + 1024] = t
+    roof = np.where(dil, np.maximum(roof, 2), 0)
+    roof2 = block(roof, 2)
+    idn = ids_near[::2, ::2] * dil[::2, ::2]
+    # --- arbolado y otros objetos fuera de las huellas
+    tree = np.where(ndi.binary_dilation(ids > 0, iterations=1), 0, np.clip(nd, 0, 50))
+    tree = ndi.grey_opening(tree, 3)
+    tree[tree < 1.8] = 0
+    tree2 = block(tree, 2, np.max) * .5 + block(tree, 2) * .5
+    tree2 *= np.kron(w > .05, np.ones((2, 2)))
+    wat = water(c, 4096)
+    tree2[wat > 127] = 0
+    edge = block(sdf, 2) > 104                 # hasta ~0,75 m fuera de la huella llevan atributos
+    a_year = np.where(edge, np.clip(lut(year)[idn] - 1800, 1, 254), wat)
+    a_floor = np.where(edge, np.clip(lut(floors)[idn], 1, 255), 0)
+    ang = np.where(block(dil.astype(np.float32), 2) > 0, facades(feats, top, c["x0"]), 0)
+    save("city_roof_hd", (np.round(roof / QZ / 2) * 2).astype(np.uint16))
+    save("city_roof", np.round(roof2 / QZ).astype(np.uint16))
+    obj = np.dstack([ang, np.round(tree2 / QTREE).clip(0, 255), a_year, a_floor]).astype(np.uint8)
+    save("city_obj", obj)
+
+    rw = water(r, 2048)
+    veg[rw > 127] = 0
+    save("reg_cov", np.dstack([np.round(veg / QTREE), rw]).clip(0, 255).astype(np.uint8))
+
+    # --- ortofotos
+    for name, n in (("city", 4), ("reg", 4)):
+        im = Image.new("RGB", (n * 2048, n * 2048))
+        for j in range(n):
+            for i in range(n):
+                im.paste(Image.open(f"{RAW}/{name}_orto_{i}_{j}.jpg"), (i * 2048, (n - 1 - j) * 2048))
+        im.save(f"{RAW}/{name}_orto.png", compress_level=1)
+    np.savez(f"{RAW}/city_surface.npz", mdt=dtm.astype(np.float32), obj=obj, sdf=sdf, roof=roof2.astype(np.float32))
+    with open(f"{OUT}/meta.json", "w") as f:
+        json.dump(dict(city=c, region=r, base=BASE, qz=QZ, qtree=QTREE, sdfk=SDF_K, attribution=ATTRIBUTION), f, ensure_ascii=False)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,293 @@
+// ---------------------------------------------------------------- materiales
+
+struct Surf { n: vec3f, alb: vec3f, emi: vec3f, water: f32, build: f32, wall: f32 }
+
+fn ortho(p: vec2f, foot: f32) -> vec3f {
+  if (inCity(p)) {
+    let dim = f32(textureDimensions(tCity, 0).x);
+    return textureSampleLevel(tCity, sLin, (p + CITY_HALF) / 8192.0, log2(max(foot * dim / 8192.0, 1.0))).xyz;
+  }
+  let dim = f32(textureDimensions(tReg, 0).x);
+  return textureSampleLevel(tReg, sLin, (p - REG_MIN) / REG_SIZE, log2(max(foot * dim / REG_SIZE, 1.0))).xyz;
+}
+
+fn yearColor(y: f32) -> vec3f {   // de antiguo (granate) a reciente (azul)
+  if (y < 2.0) { return vec3f(0.35); }
+  let t = clamp((y - 90.0) / 130.0, 0.0, 1.0) * 5.0;
+  let a = vec3f(0.36, 0.03, 0.10); let b = vec3f(0.78, 0.16, 0.08); let c = vec3f(0.95, 0.52, 0.10);
+  let d = vec3f(0.90, 0.82, 0.42); let e = vec3f(0.20, 0.58, 0.60); let f = vec3f(0.07, 0.20, 0.55);
+  if (t < 1.0) { return mix(a, b, t); }
+  if (t < 2.0) { return mix(b, c, t - 1.0); }
+  if (t < 3.0) { return mix(c, d, t - 2.0); }
+  if (t < 4.0) { return mix(d, e, t - 3.0); }
+  return mix(e, f, t - 4.0);
+}
+
+fn sdfGrad(p: vec2f) -> vec2f {
+  let e = 1.25;
+  return vec2f(sdf(p + vec2f(e, 0.0)) - sdf(p - vec2f(e, 0.0)), sdf(p + vec2f(0.0, e)) - sdf(p - vec2f(0.0, e)));
+}
+
+fn attr(p: vec2f) -> vec4f {
+  let c = vec2i(clamp((p + CITY_HALF) * 0.5, vec2f(0.0), vec2f(4095.0)));
+  return floor(textureLoad(tObj, c, 0) * 255.0 + 0.5);
+}
+
+// Fachada procedural: huecos, antepechos, balcones y bajos comerciales según época, plantas y uso del Catastro.
+fn facade(s0: Surf, p: vec3f, at: vec4f, nn: vec2f, h: f32, roofH: f32, foot: f32, rd: vec3f) -> Surf {
+  var s = s0;
+  let year = at.z + 1800.0;
+  let bh = hash2(vec2f(at.z * 3.1 + at.w * 7.7, at.x));
+  let tan2 = vec2f(-nn.y, nn.x);
+  let along = dot(p.xz, tan2);
+  let fh = clamp(roofH / max(at.w, 1.0), 2.7, 4.2);
+  let fl = h / fh;
+  let row = floor(fl);
+  let ground0 = step(row, 0.5);
+  let bay = mix(2.6, 3.4, bh.y);
+  let col = along / bay;
+  let fade = clamp(1.45 - foot * 1.1, 0.0, 1.0);
+  let low = step(at.w, 2.5) * step(1955.0, year);             // nave o pabellón
+  // paleta
+  var wall = mix(vec3f(0.60, 0.50, 0.37), vec3f(0.64, 0.60, 0.53), bh.x);
+  if (year < 1940.0) { wall = mix(mix(vec3f(0.62, 0.47, 0.28), vec3f(0.58, 0.36, 0.26), bh.y), vec3f(0.62, 0.57, 0.46), bh.x); }
+  else if (year < 1990.0 && bh.x > 0.4) { wall = mix(vec3f(0.36, 0.17, 0.11), vec3f(0.50, 0.31, 0.20), bh.y); }
+  else if (year > 1994.0 && bh.x > 0.45) { wall = mix(vec3f(0.62, 0.62, 0.60), vec3f(0.28, 0.27, 0.26), bh.y * bh.y); }
+  if (low > 0.5) { wall = mix(vec3f(0.55, 0.57, 0.58), vec3f(0.48, 0.44, 0.38), bh.x); }
+  let fx = fract(col);
+  let fy = fract(fl);
+  let aa = clamp(foot / bay * 1.2, 0.02, 0.25);
+  let hw = mix(mix(0.20, 0.27, bh.y), 0.43, max(ground0, low * 0.9));
+  var top = mix(0.82, 0.86, ground0);
+  var bot = mix(select(0.30, 0.06, year < 1940.0), 0.05, ground0);
+  if (low > 0.5) { bot = 0.62; top = 0.86; }
+  let wu = smoothstep(hw + aa, hw - aa, abs(fx - 0.5));
+  let wv = smoothstep(bot - aa, bot + aa, fy) * smoothstep(top + aa, top - aa, fy);
+  let has = step(0.5, roofH - h) * step(3.0, roofH);
+  let win = mix(0.27, wu * wv, fade) * has;
+  let frame = smoothstep(hw + 0.06 + aa, hw + 0.02, abs(fx - 0.5)) * smoothstep(bot - 0.05 - aa, bot - 0.02, fy) * smoothstep(top + 0.05 + aa, top + 0.02, fy) - wu * wv;
+  let wid = hash2(vec2f(floor(col), row) + at.xz);
+  let slab = smoothstep(0.06, 0.03, fy) + smoothstep(0.96, 0.98, fy);
+  var c = wall * (0.92 + 0.16 * vnoise(vec2f(along * 0.7, h * 0.35)));
+  c = mix(c, c * 0.72, clamp(slab, 0.0, 1.0) * fade * 0.7);
+  c = mix(c, vec3f(0.60, 0.57, 0.52), clamp(frame, 0.0, 1.0) * fade * 0.55);
+  // balcón: antepecho claro y sombra propia debajo
+  let balc = step(0.55, bh.x) * step(1950.0, year) * (1.0 - low) * (1.0 - ground0) * step(0.5, fract(floor(col) * 0.5));
+  let rail = balc * smoothstep(0.34 + aa, 0.34, fy) * fade * has;
+  c = mix(c, wall * 1.15 + 0.03, rail * 0.55);
+  let glass = win * (1.0 - rail);
+  let blind = step(0.72, wid.y) * fade;                       // persianas bajadas
+  c = mix(c, mix(vec3f(0.045, 0.055, 0.065), vec3f(0.45, 0.42, 0.37), blind * 0.8), glass * 0.9);
+  s.alb = c * (1.0 - 0.30 * smoothstep(1.2, 0.0, h)) * (1.0 - 0.35 * smoothstep(0.7, 0.1, roofH - h));
+  // vidrio: reflejo del cielo
+  let rf = reflect(rd, s.n);
+  let fr = 0.06 + 0.94 * pow(1.0 - max(-dot(rd, s.n), 0.0), 5.0);
+  s.emi = sky(normalize(vec3f(rf.x, max(rf.y, 0.05), rf.z))) * fr * glass * (1.0 - blind) * 0.8;
+  let lit = mix(0.24, step(mix(0.76, 0.5, ground0), wid.x), fade);
+  s.emi += mix(vec3f(1.0, 0.60, 0.27), vec3f(0.95, 0.80, 0.58), step(0.6, wid.y)) * glass * lit * (0.15 + 0.85 * wid.y * wid.y) * u.fw.w * 0.17;
+  if (u.rx.w > 1.5) { s.alb = yearColor(at.z) * (1.0 - 0.3 * glass); s.emi *= 0.3; }
+  return s;
+}
+
+fn surface(p: vec3f, rd: vec3f, foot: f32, back: f32) -> Surf {
+  var s: Surf;
+  s.alb = ortho(p.xz, foot);
+  let lum = dot(s.alb, vec3f(0.3, 0.6, 0.1));
+  let mode = u.rx.w;
+  if (inCity(p.xz)) {
+    let sd = sdf(p.xz);
+    let g = ground(p.xz);
+    let o = objAt(p.xz);
+    if (sd > -0.02 && o.x > 0.5) {
+      s.build = 1.0;
+      let depth = g + o.x - p.y;
+      if (depth > 0.25 + back * 0.6 && sd < 0.9 + back) {   // fachada
+        let inw = sdfGrad(p.xz);
+        let at = attr(p.xz - inw * 0.25);
+        let a = (at.x - 1.0) / 254.0 * PI;
+        var nn = vec2f(-sin(a), cos(a));
+        if (at.x < 0.5 || abs(dot(nn, inw)) < 0.55 * length(inw)) { nn = vec2f(nn.y, -nn.x); }   // esquina: muro perpendicular
+        nn *= select(1.0, -1.0, dot(nn, inw) > 0.0);
+        s.n = vec3f(nn.x, 0.0, nn.y);
+        s.wall = 1.0;
+        return facade(s, p, at, nn, p.y - g, o.x, foot, rd);
+      }
+      let e = 1.0;
+      let hx = objAt(p.xz + vec2f(e, 0.0)).x - objAt(p.xz - vec2f(e, 0.0)).x;
+      let hz = objAt(p.xz + vec2f(0.0, e)).x - objAt(p.xz - vec2f(0.0, e)).x;
+      let gr = vec2f(hx, hz);
+      let sl = length(gr);
+      if (sl > 3.4) {   // salto entre cubiertas: también es muro (patios, medianeras, torres)
+        let inw = gr / sl;
+        let up = objAt(p.xz + inw * 1.5).x;
+        let at = attr(p.xz + inw * 1.5);
+        let a = (at.x - 1.0) / 254.0 * PI;
+        var nn = vec2f(-sin(a), cos(a));
+        if (abs(dot(nn, inw)) < 0.7) { nn = vec2f(nn.y, -nn.x); }
+        nn *= select(1.0, -1.0, dot(nn, inw) > 0.0);
+        s.n = vec3f(nn.x, 0.0, nn.y);
+        s.wall = 1.0;
+        return facade(s, p, at, nn, p.y - g, max(up, p.y - g), foot, rd);
+      }
+      s.n = normalize(vec3f(-hx, 2.0 * e, -hz));
+      if (mode > 1.5) { s.alb = yearColor(attr(p.xz).z); }
+      return s;
+    }
+    let e = max(1.5, foot);
+    var gx = ground(p.xz + vec2f(e, 0.0)) - ground(p.xz - vec2f(e, 0.0));
+    var gz = ground(p.xz + vec2f(0.0, e)) - ground(p.xz - vec2f(0.0, e));
+    if (o.y > 1.2) {   // copa de árbol: relieve menudo para romper la superficie
+      let m = 0.5 * (vnoise(p.xz * 0.9) - 0.5) * clamp(1.5 - foot, 0.0, 1.0);
+      gx += clamp(objAt(p.xz + vec2f(e, 0.0)).y - objAt(p.xz - vec2f(e, 0.0)).y, -3.5, 3.5) + m * 2.5;
+      gz += clamp(objAt(p.xz + vec2f(0.0, e)).y - objAt(p.xz - vec2f(0.0, e)).y, -3.5, 3.5) + m * 2.5;
+      let green = vec3f(0.095, 0.140, 0.048) * (0.65 + 0.7 * vnoise(p.xz * 0.35));
+      s.alb = mix(green, s.alb, clamp((s.alb.y * 2.0 - s.alb.x - s.alb.z) * 6.0, 0.15, 0.8));
+      s.alb *= mix(0.7, 1.15, clamp((p.y - g) / o.y, 0.0, 1.0));
+    } else {
+      s.water = smoothstep(0.35, 0.65, textureLoad(tObj, vec2i((p.xz + CITY_HALF) * 0.5), 0).z) * step(sd, -0.8);
+if (u.fw.w > 0.05) {   // farolas sobre asfalto: charcos de luz cada ~24 m
+        let gray = smoothstep(0.10, 0.04, max(s.alb.x, max(s.alb.y, s.alb.z)) - min(s.alb.x, min(s.alb.y, s.alb.z))) * smoothstep(0.05, 0.12, lum) * smoothstep(0.55, 0.35, lum);
+        let c = floor(p.xz / 24.0);
+        let d = p.xz - (c + 0.3 + 0.4 * hash2(c)) * 24.0;
+        let pool = mix(0.30, 0.10 + 1.3 * exp(-dot(d, d) / 55.0), clamp(2.0 - foot * 0.3, 0.0, 1.0));
+        s.emi = vec3f(1.0, 0.66, 0.36) * u.fw.w * 0.045 * gray * pool * (1.0 - s.water);
+      }
+    }
+    s.n = normalize(vec3f(-gx, 2.0 * e, -gz));
+  } else {
+    let uv = (p.xz - REG_MIN) / REG_SIZE;
+    let e = max(20.0, foot);
+    let k = e / REG_SIZE;
+    var gx = ground(p.xz + vec2f(e, 0.0)) - ground(p.xz - vec2f(e, 0.0));
+    var gz = ground(p.xz + vec2f(0.0, e)) - ground(p.xz - vec2f(0.0, e));
+    let cov = textureSampleLevel(tCov, sLin, uv, 0.0).xy;
+    gx += QTREE * 0.6 * (textureSampleLevel(tCov, sLin, uv + vec2f(k, 0.0), 0.0).x - textureSampleLevel(tCov, sLin, uv - vec2f(k, 0.0), 0.0).x);
+    gz += QTREE * 0.6 * (textureSampleLevel(tCov, sLin, uv + vec2f(0.0, k), 0.0).x - textureSampleLevel(tCov, sLin, uv - vec2f(0.0, k), 0.0).x);
+    s.water = smoothstep(0.4, 0.7, cov.y);
+    s.n = normalize(vec3f(-gx, 2.0 * e, -gz));
+  }
+  if (mode > 1.5) { s.alb = vec3f(lum * 0.6 + 0.12); }
+  return s;
+}
+
+fn sunAt(H: f32) -> vec3f {   // dirección al sol para un ángulo horario (corrige la convergencia UTM)
+  let y = u.sol.x + u.sol.y * cos(H);
+  let e = -u.sol2.x * sin(H);
+  let n = u.sol.w * u.sol2.z - u.sol2.x * u.sol2.y * cos(H);
+  let a = u.sol2.w;
+  return normalize(vec3f(e * cos(a) - n * sin(a), y, -(n * cos(a) + e * sin(a))));
+}
+
+// ---------------------------------------------------------------- pase principal
+
+struct FOut { @location(0) col: vec4f, @location(1) dist: f32 }
+
+@fragment fn fs(@builtin(position) fc: vec4f) -> FOut {
+  let px = floor(fc.xy);
+  let j = rnd(px * 0.0 + 7.0, 1.0);                       // jitter común: antialias temporal
+  let uv = (px + j) / u.res.xy * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0);
+  let ro = u.cam.xyz;
+  let rd = normalize(u.fw.xyz + uv.x * u.rx.xyz + uv.y * u.uy.xyz);
+  let mode = u.rx.w;
+  let h = march(ro, rd, 0.5, FAR, u.cam.w, 220);
+  var col: vec3f;
+  let p = ro + rd * h.t;
+  let fogd = exp(-h.t * u.amb.w * exp(-max(0.5 * (ro.y + p.y) - 520.0, 0.0) / 900.0));
+
+  if (!h.ok) {
+    col = skyView(normalize(vec3f(rd.x, max(rd.y, 0.004), rd.z)));
+    if (rd.y < -0.0005) {   // más allá de los datos: llanura perdida en la bruma
+      let t = (ro.y - 560.0) / -rd.y;
+      let g = vec3f(0.16, 0.15, 0.10) * (u.sunc.xyz * u.sun.w * 3.6 * max(u.sun.y, 0.0) * (1.0 - 0.7 * u.cl.x) + u.amb.xyz * 1.35);
+      col = mix(sky(normalize(vec3f(rd.x, 0.03, rd.z))) * 0.85, g, exp(-t * u.amb.w));
+    }
+    if (mode > 0.5 && mode < 1.5) { col = vec3f(-1.0, 0.0, 0.0); }
+  } else {
+    let foot = h.t * u.cam.w;
+    let s = surface(p, rd, foot / max(-rd.y, 0.25) * 0.7, h.t - h.a);
+    let o = ro + rd * h.a + s.n * (select(1.6, 0.06, inCity(p.xz)) + foot * 0.5 + h.t * 0.0004);
+    let r1 = rnd(px, 2.0);
+    let r2 = rnd(px, 3.0);
+    if (mode > 0.5 && mode < 1.5) {
+      // horas de sol: una hora aleatoria del día por muestra; la media temporal da la integral
+      let H = (r1.x * 2.0 - 1.0) * u.sol.z;
+      let d = sunAt(H);
+      var v = 0.0;
+      if (dot(d, s.n) > 0.0) { v = visible(o, d, 9000.0, 110); }
+      let shade = 0.55 + 0.45 * dot(s.n, normalize(vec3f(-0.5, 0.75, 0.3)));
+      col = vec3f(v, shade * mix(1.0, 0.72 + dot(s.alb, vec3f(0.5)), 0.6), fogd);
+    } else {
+      // sol: disco solar muestreado estocásticamente, penumbra físicamente correcta
+      var direct = vec3f(0.0);
+      if (u.sun.w > 0.0) {
+        let rr = 0.0047 * sqrt(r1.x);
+        let sd = normalize(u.sun.xyz + basis(u.sun.xyz, vec3f(rr * cos(2.0 * PI * r1.y), rr * sin(2.0 * PI * r1.y), 0.0)));
+        let nl = dot(s.n, sd);
+        if (nl > 0.0) {
+          direct = u.sunc.xyz * u.sun.w * 3.6 * nl * cloudShadow(p, u.sun.xyz);
+          if (direct.x > 0.002) { direct *= visible(o, sd, 16000.0, 110); }
+        }
+      }
+      // cielo + primer rebote: un rayo coseno por muestra
+      let ph = 2.0 * PI * r2.y;
+      let sr = sqrt(r2.x);
+      let gd = basis(s.n, vec3f(sr * cos(ph), sr * sin(ph), sqrt(max(1.0 - r2.x, 0.0))));
+      var ind: vec3f;
+      let gh = march(o, gd, 0.05, 260.0, 0.02, 40);
+      if (gh.ok) {
+        let gp = o + gd * gh.t;
+        ind = min(ortho(gp.xz, 8.0), vec3f(0.35)) * (u.sunc.xyz * u.sun.w * 0.9 * max(u.sun.y + 0.15, 0.0) + u.amb.xyz * 0.5);
+      } else {
+        ind = mix(sky(vec3f(gd.x, max(gd.y, 0.02), gd.z)) * 1.35, u.cl3.xyz, u.cl.x * u.cl.x) * select(0.35, 1.0, gd.y > 0.0);
+      }
+      ind = min(ind, u.amb.xyz * 3.5 + 0.02 + u.cl3.xyz);      // sin luciérnagas del halo solar
+      ind = mix(ind, vec3f(dot(ind, vec3f(0.3, 0.5, 0.2))), 0.42);   // la dispersión múltiple blanquea el cielo
+      col = s.alb * (direct + ind) + s.emi;
+      if (s.water > 0.01) {
+        let m = vec3f(vnoise(p.xz * 0.45 + 3.0) - 0.5, 0.0, vnoise(p.zx * 0.45 + 9.0) - 0.5) * 0.05 * clamp(2.0 - foot, 0.1, 1.0);
+        let wn = normalize(vec3f(0.0, 1.0, 0.0) + m);
+        let rf = reflect(rd, wn);
+        let fr = 0.02 + 0.98 * pow(1.0 - max(-dot(rd, wn), 0.0), 5.0);
+        var refl = sky(normalize(vec3f(rf.x, max(rf.y, 0.02), rf.z)));
+        refl += direct * 0.35 * pow(max(dot(rf, u.sun.xyz), 0.0), 350.0) * 30.0;
+        col = mix(col, vec3f(0.018, 0.045, 0.050) * (direct + ind) * 1.2 + refl * fr, s.water);
+      }
+      // perspectiva aérea; la parte directa la recortan las nubes (rayos crepusculares)
+      let air = sky(normalize(vec3f(rd.x, 0.03, rd.z))) * 0.85;
+      let sh = cloudShadow(ro + rd * (h.t * r2.x), u.sun.xyz);
+      col = mix(mix(u.cl3.xyz * 0.55, air, mix(0.45, 1.0, sh) * (1.0 - 0.6 * u.cl.x * u.cl.x)), col, fogd);
+    }
+  }
+  col = min(col, vec3f(40.0));
+
+  // reproyección del historial
+  var n = 0.0;
+  var hist = vec3f(0.0);
+  if (u.pcam.w > 0.5) {
+    if (u.res.z > 0.5) {
+      let huv = fc.xy / u.res.xy;
+      let hv = textureSampleLevel(tHist, sLin, huv, 0.0);
+      hist = hv.xyz;
+      n = hv.w;
+    } else {
+      var d = rd;
+      if (h.ok) { d = p - u.pcam.xyz; }
+      let z = dot(d, u.pfw.xyz);
+      let q = vec2f(dot(d, u.prx.xyz) * u.prx.w, dot(d, u.puy.xyz) * u.puy.w) / max(z, 1e-3);
+      // deshace el jitter para no desplazar el historial
+      let huv = vec2f(q.x, -q.y) * 0.5 + 0.5 + (0.5 - j) / u.res.xy;
+      if (z > 0.0 && max(abs(q.x), abs(q.y)) < 1.0) {
+        let hv = textureSampleLevel(tHist, sLin, huv, 0.0);
+        let ht = textureSampleLevel(tHistT, sLin, huv, 0.0).x;
+        let dist = select(FAR, length(d), h.ok);
+        if (abs(ht - dist) < 1.5 + dist * 0.03) { hist = hv.xyz; n = hv.w; }
+      }
+    }
+  }
+  n = min(n, u.pfw.w);
+  // primeras muestras: recorta luciérnagas
+  var out: FOut;
+  out.col = vec4f(mix(hist, col, 1.0 / (n + 1.0)), n + 1.0);
+  out.dist = h.t;
+  return out;
+}
