@@ -133,6 +133,14 @@ async function bitmap(name, onBytes) {
   return createImageBitmap(new Blob([b], { type: 'image/webp' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
 }
 
+/** Máscara de la malla 3D (tools/mesh.py): 512×512 celdas de 32 m. */
+async function coverage() {
+  const im = await createImageBitmap(await (await fetch(url('malla.png'))).blob()), c = new OffscreenCanvas(512, 512).getContext('2d');
+  c.drawImage(im, 0, 0); const p = c.getImageData(0, 0, 512, 512).data, o = new Uint8Array(512 * 512);
+  for (let i = 0; i < o.length; i++) o[i] = p[4 * i];
+  return o;
+}
+
 export async function loadAll(hd, onProgress) {
   const meta = await (await fetch(url('meta.json'))).json();
   const total = (hd ? 40 : 17) * 1e6;
@@ -140,8 +148,8 @@ export async function loadAll(hd, onProgress) {
   const tick = (n) => { got += n; onProgress(Math.min(0.9, got / total * 0.9)); };
   const gz = (n) => gunzip(n, tick);
   const orto = hd ? ['city_00', 'city_10', 'city_01', 'city_11'] : ['city_lite'];
-  const [dtmC, dtmR, roof0, obj0, sdf0, cov0, noise0, reg, ...city] = await Promise.all([
-    gz('city_dtm.bin'), gz('reg_dtm.bin'), gz(hd ? 'city_roof_hd.bin' : 'city_roof.bin'), gz('city_obj.bin'), gz('city_sdf.bin'), gz('reg_cov.bin'), gz('noise.bin'),
+  const [dtmC, dtmR, roof0, obj0, sdf0, cov0, noise0, mask, reg, ...city] = await Promise.all([
+    gz('city_dtm.bin'), gz('reg_dtm.bin'), gz(hd ? 'city_roof_hd.bin' : 'city_roof.bin'), gz('city_obj.bin'), gz('city_sdf.bin'), gz('reg_cov.bin'), gz('noise.bin'), coverage(),
     bitmap(hd ? 'reg.webp' : 'reg_lite.webp', tick), ...orto.map((n) => bitmap(n + '.webp', tick)),
   ]);
   onProgress(0.92); await pause();
@@ -163,5 +171,5 @@ export async function loadAll(hd, onProgress) {
     noise[2 * i + 1] = s ? noise0[M + i] : noise0[M + i] + noise[2 * i - 1];
   }
   onProgress(1);
-  return { meta, cityDtm, regDtm, obj, roof, roofF: toHalf(roofFull, meta.qz), roofN, sdf, sdfN, cov, cityMax, regMax, noise, noiseN: N, city, reg };
+  return { meta, cityDtm, regDtm, obj, roof, roofF: toHalf(roofFull, meta.qz), roofN, sdf, sdfN, cov, cityMax, regMax, noise, noiseN: N, mask, city, reg };
 }

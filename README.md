@@ -2,10 +2,11 @@
 
 Mapa 3D abierto de Vitoria-Gasteiz, del Gorbeia a Treviño, en el navegador del móvil o del ordenador.
 
-![Vitoria desde el sureste, a las 19:40 de un día de agosto](docs/vista.png)
+![La Virgen Blanca y el casco viejo, a las 18:50 de un día de junio](docs/vista.png)
 
 - **Sombras reales** de edificios, árboles y montes a cualquier hora y fecha, con la trayectoria del sol dibujada en 3D.
 - **Horas de sol** acumuladas en un día sobre toda la ciudad, o de un punto concreto al tocarlo.
+- **Edificios 3D con fotos reales** de 2026, de geoEuskadi. Se descargan según te mueves (decenas de MB) y se pueden apagar en el menú; con datos móviles, si el navegador lo indica, empiezan apagados.
 - **Cielo de Euskalmet**: las nubes volumétricas siguen la predicción oficial para Vitoria.
 - **Año de construcción** de los edificios según el Catastro.
 
@@ -23,10 +24,10 @@ Para publicarlo en GitHub Pages, lleva el código a `main` y elige *Settings →
 
 ## Límites
 
-Las fachadas son procedurales, no fotografías. Las horas de sol suponen cielo despejado. El LiDAR es anterior a algunos edificios recientes; ahí se usa la altura del Catastro.
+Las fotos de los edificios cubren 57 km²; fuera de ahí, y en los municipios cercanos, las fachadas son procedurales. Las sombras se calculan con el LiDAR, así que pueden desviarse alrededor de un metro de la malla. Las horas de sol suponen cielo despejado. El LiDAR es anterior a algunos edificios recientes; ahí se usa la altura del Catastro.
 
 ## Licencias
 
-Código: [MIT](LICENSE). Datos de `web/data`, derivados de fuentes CC BY 4.0: geoEuskadi (Gobierno Vasco), Catastro de la Diputación Foral de Álava, PNOA e IGN (scne.es). Predicción: Euskalmet.
+Código: [MIT](LICENSE). Datos de `web/data`, derivados de fuentes CC BY 4.0: geoEuskadi (Eusko Jaurlaritza / Gobierno Vasco), Catastro de la Diputación Foral de Álava, PNOA e IGN (scne.es). Predicción: Euskalmet.
 
 Datasets, técnicas y estructura: [AGENTS.md](AGENTS.md).

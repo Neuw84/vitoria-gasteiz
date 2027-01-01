@@ -37,6 +37,9 @@ struct Uniforms {
 @group(0) @binding(11) var sLin: sampler;
 @group(0) @binding(12) var sRep: sampler;
 @group(0) @binding(13) var tRoof: texture_2d<f32>;       // altura de cubierta en metros
+@group(0) @binding(14) var tPix: texture_2d<f32>;        // malla 3D rasterizada: foto
+@group(0) @binding(15) var tGeo: texture_2d<f32>;        // normal y distancia (0 = sin malla)
+@group(0) @binding(16) var tMask: texture_2d<f32>;       // celdas de 32 m cubiertas por la malla
 
 const CITY_HALF = 4096.0;
 const REG_MIN = vec2f(-20096.0, -22864.0);   // esquina noroeste de la región respecto al centro
