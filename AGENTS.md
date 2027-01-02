@@ -13,7 +13,7 @@ web/                 sitio estático, sin build ni dependencias; es lo que se pu
   js/mesh.js         malla 3D Tiles de geoEuskadi: streaming, nivel de detalle y memoria
   js/data.js         descarga, descompresión y pirámide de máximos
   js/geo.js          UTM ↔ geográficas, posición del sol, consultas de altura y sol en CPU
-  js/weather.js      XML de Euskalmet → parámetros del cielo
+  js/weather.js      Euskalmet (día) y Open-Meteo (horas) → parámetros del cielo
   shaders/*.wgsl     FUENTE de los shaders (common + scene, common + clouds, common + mesh, display, blit)
   shaders/*.{vert,frag}  GENERADOS por tools/build_shaders.sh: no editar a mano
   data/              capas horneadas (GENERADAS por tools/)
@@ -47,7 +47,8 @@ Parámetros de URL para depurar: `gpu=webgl2`, `q=hd|lite`, `d=AAAA-MM-DD`, `t=m
 | Terreno de los alrededores, 5 m | MDT05, IGN | WCS `servicios.idee.es/wcs-inspire/mdt` | CC BY 4.0 scne.es |
 | Altura de la vegetación, 2,5 m | MDSnV 1.ª cobertura, IGN | WCS `wcs-mds.idee.es/mds` | CC BY 4.0 scne.es |
 | Color | Ortofoto PNOA de máxima actualidad, IGN | WMS `www.ign.es/wms-inspire/pnoa-ma` | CC BY 4.0 scne.es |
-| Predicción: nubosidad, lluvia, viento | `met_forecast.xml`, Euskalmet / Open Data Euskadi | HTTP con CORS, sin clave, en cada visita | ver Open Data Euskadi |
+| Predicción del día: texto y temperaturas | `met_forecast.xml`, Euskalmet / Open Data Euskadi | HTTP con CORS, sin clave, en cada visita | ver Open Data Euskadi |
+| Predicción por horas: nubes bajas, medias y altas, lluvia, visibilidad, viento | Open-Meteo | `api.open-meteo.com/v1/forecast`, con CORS, sin clave, en cada visita | CC BY 4.0; API gratuita solo para uso no comercial |
 
 Por qué el IGN fuera de la ciudad: el LiDAR vasco no cubre Treviño (Burgos). Los dos modelos coinciden con 4 mm de desfase mediano.
 
@@ -89,7 +90,7 @@ La atribución es obligatoria y debe seguir visible en el menú de la aplicació
 - *Rayos:* el paso mínimo de la luz rebotada es 2 m (`near` en `march`; 0,9 m para vista y sombras); los rayos que nacen en una superficie empiezan en la hoja de la pirámide.
 - *Malla:* las teselas se dibujan de cerca a lejos.
 
-**Nubes volumétricas** (`clouds.wgsl`), con el aspecto de Ace Combat 7 como referencia: Perlin-Worley 3D erosionado, Beer-Lambert, Henyey-Greenstein de doble lóbulo, dispersión múltiple por octavas, zancada larga en vacío y cirros. La cobertura sale de las octas de Euskalmet.
+**Nubes volumétricas** (`clouds.wgsl`), con el aspecto de Ace Combat 7 como referencia: Perlin-Worley 3D erosionado, Beer-Lambert, Henyey-Greenstein de doble lóbulo, dispersión múltiple por octavas, zancada larga en vacío y cirros. La cobertura sigue la predicción por horas de Open-Meteo (`hours` y `skyAt` en `weather.js`): nubes bajas y medias en la capa volumétrica, altas en los cirros. Si falla, vale el símbolo diario de Euskalmet; si el usuario mueve los controles, manda él hasta que cambie de día o pulse «Ahora».
 
 **Horas de sol.** Cada muestra elige una hora aleatoria entre orto y ocaso; la media temporal es la integral del día. El panel de un punto lo calcula aparte en CPU cada 5 minutos. Ambos suponen cielo despejado.
 

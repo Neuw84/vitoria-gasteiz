@@ -37,3 +37,53 @@ export async function forecast() {
     return { iso: `${y}-${m}-${d}`, text: desc.split(':')[0], desc, outlook, min: c.querySelector('tempMin').textContent, max: c.querySelector('tempMax').textContent, sky: interpret(desc, outlook) };
   }).filter(Boolean);
 }
+
+// ---------------------------------------------------------------- por horas
+// Euskalmet solo da un símbolo por día. El detalle horario sale de Open-Meteo (CC BY 4.0, sin clave, con CORS).
+const HOURLY = 'https://api.open-meteo.com/v1/forecast?latitude=42.85&longitude=-2.67&timezone=Europe%2FMadrid&forecast_days=7'
+  + '&hourly=cloud_cover_low,cloud_cover_mid,cloud_cover_high,precipitation,visibility,wind_speed_10m,wind_direction_10m';
+const clamp = (v) => Math.min(1, Math.max(0, v));
+
+/** Respuesta de Open-Meteo → { 'AAAA-MM-DD': [24 cielos] }, con las nubes suavizadas entre horas vecinas. */
+export function hours(json) {
+  const h = json?.hourly, n = h?.time?.length ?? 0, out = {};
+  const soft = (a) => a.map((v, i) => ((a[i - 1] ?? v ?? 0) + 2 * (v ?? 0) + (a[i + 1] ?? v ?? 0)) / 400);
+  if (!n) return out;
+  const low = soft(h.cloud_cover_low), mid = soft(h.cloud_cover_mid), high = soft(h.cloud_cover_high);
+  for (let i = 0; i < n; i++) {
+    const rain = clamp(Math.sqrt((h.precipitation[i] ?? 0) / 4));             // 1 mm/h = lluvia, 4 mm/h = fuerte
+    let cover = 1 - (1 - low[i]) * (1 - mid[i]);                               // la capa volumétrica hace de nubes bajas y medias
+    if (rain > .15) cover = Math.max(cover, .75);
+    const sky = { cover, cirrus: .05 + .9 * high[i], rain, fog: clamp((8000 - (h.visibility[i] ?? 24000)) / 7000), tall: .35 + .5 * rain,
+      windDir: h.wind_direction_10m[i] ?? 315, windSpeed: h.wind_speed_10m[i] ?? 6 };
+    const [iso, t] = h.time[i].split('T');
+    (out[iso] ??= [])[+t.slice(0, 2)] = sky;
+  }
+  return out;
+}
+
+/** Cielo de un instante (minutos desde medianoche), interpolado entre las dos horas que lo rodean. null si no hay datos. */
+export function skyAt(table, iso, min) {
+  const day = table?.[iso], i = Math.min(23, Math.max(0, Math.floor(min / 60))), a = day?.[i];
+  if (!a) return null;
+  const next = new Date(Date.parse(iso + 'T00:00:00Z') + 864e5).toISOString().slice(0, 10);
+  const b = day[i + 1] ?? table[next]?.[0] ?? a, f = clamp(min / 60 - i), s = {};
+  for (const k of ['cover', 'cirrus', 'rain', 'fog', 'tall', 'windSpeed']) s[k] = a[k] + (b[k] - a[k]) * f;
+  s.windDir = (f < .5 ? a : b).windDir;
+  return s;
+}
+
+/** Descripción breve de un cielo, con los términos de Euskalmet. */
+export function describe(s) {
+  const o = Math.round(s.cover * 8);
+  let t = o <= 1 ? (s.cirrus > .5 ? 'nubes altas' : 'despejado') : o <= 3 ? 'poco nuboso' : o <= 5 ? 'nuboso' : o <= 7 ? 'muy nuboso' : 'cubierto';
+  if (s.rain > .12) t += s.rain > .7 ? ', lluvia fuerte' : s.rain > .35 ? ', lluvia' : ', lluvia débil';
+  if (s.fog > .85) t += s.fog >= 1 ? ', niebla' : ', neblina';   // menos de 1 km y de 2 km de visibilidad
+  return t;
+}
+
+export async function hourly() {
+  const r = await fetch(HOURLY, { signal: AbortSignal.timeout(12000) });
+  if (!r.ok) throw new Error('Open-Meteo ' + r.status);
+  return hours(await r.json());
+}
