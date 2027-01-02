@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { tree, Trees, HABITS, H0, D0, N } from '../web/js/trees.js';
+import { tree, Trees, quota, HABITS, H0, D0, N } from '../web/js/trees.js';
 
 test('cada porte y semilla da un árbol distinto, con el tamaño de referencia', () => {
   const seen = new Set();
@@ -61,4 +61,16 @@ test('las teselas llevan posición, escala y giro de cada ejemplar', () => {
   for (let i = 0; i < 60; i++) many.list(ahead, R, 10);
   assert.ok(many.tr[3] > 15 && many.tr[3] < 20, `radio ${many.tr[3]}`); assert.ok(many.list(ahead, R, 10).length <= 11);
   delete globalThis.document;
+});
+
+test('si la GPU no llega se quitan árboles, y vuelven cuando sobra', () => {
+  let n = 120;
+  for (let i = 0; i < 3; i++) n = quota(n, Math.min(n, 100), .5, 120);
+  assert.ok(n > 8 && n < 60, `baja poco a poco: ${n}`);
+  for (let i = 0; i < 20; i++) n = quota(n, n, .5, 120);
+  assert.equal(n, 0, 'un móvil que no puede se queda sin ellos');
+  assert.equal(quota(0, 0, .8, 120), 0, 'sin margen no vuelven');
+  for (let i = 0; i < 60; i++) n = quota(n, n, 1.1, 120);
+  assert.equal(n, 120);
+  assert.equal(quota(120, 0, .4, 120), 120, 'sin árboles a la vista no se culpa a los árboles');
 });

@@ -90,3 +90,4 @@ progress { width: 240px; height: 4px; accent-color: var(--sun); }
 @media (max-width: 560px) { #sunpos { font-size: .78rem; } #dock { padding-right: 8px; } .row { gap: 6px; } #sunpos { visibility: hidden; flex: 1 1 0; } #date { width: 118px; } .txt { padding: 0 8px; } body.open #legend { display: none; } #info { bottom: calc(140px + env(safe-area-inset-bottom)); } .days button { grid-template-columns: 66px 1fr auto; } }
 @media (max-height: 480px) { #curveBox { height: 40px; } #menu { max-height: calc(100dvh - 90px); z-index: 2; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (max-width: 640px) { #menu { top: max(calc(68px + env(safe-area-inset-top)), var(--below, 0px)); max-height: calc(100dvh - 172px - max(68px, var(--below, 0px))); } #legend { top: max(calc(84px + env(safe-area-inset-top)), var(--below, 0px)); } }

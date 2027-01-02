@@ -4,7 +4,7 @@ import { World, sunAt, sunDir, sunTimes, LAT, CONV, ORIGIN, toLatLon } from './g
 import { forecast, interpret, hourly, skyAt, describe } from './weather.js';
 import { Camera } from './camera.js';
 import { Mesh } from './mesh.js';
-import { Trees } from './trees.js';
+import { Trees, quota } from './trees.js';
 
 const $ = (s) => document.querySelector(s), q = new URLSearchParams(location.search);
 const rad = Math.PI / 180, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t;
@@ -63,6 +63,9 @@ let preset = false, cam;
 for (const k of ['dist', 'yaw', 'pitch']) if (q.has(k)) { start[k] = +q.get(k); preset = true; }
 if (q.has('e')) { [start.x, start.z] = at(+q.get('e'), +q.get('n')); preset = true; }
 const FOV = 42 * rad;
+// árboles 3D: `arboles=N` fija el número; si no, hasta 250 (120 en táctil) y menos si la GPU no da para tanto
+const maxTrees = +(q.get('arboles') ?? (touch ? 120 : 250));
+let treesOn = false, nTrees = maxTrees, treesAt = 0;
 let W, R, mesh, trees = null, view, n = 0, idx = 0, last = 0, prevView = null, moving = true, stillAt = 0, dirty = true, scale = 0.55, cost = 0, over = 0;
 let slow = false, canvasK = 0, canvasAt = 0;
 const cloudMap = { baked: '', seen: '', at: 0 };   // mapa de sombras de nubes: qué datos tiene, cuáles se vieron por última vez y cuándo cambiaron   // GPU modesta: 30 fps con más resolución; y lienzo ajustado a lo que se llega a calcular
@@ -134,9 +137,9 @@ function draw(ts) {
   let swap = mesh.update(view, innerHeight * Math.min(devicePixelRatio || 1, 1.5));   // teselas nuevas: se vuelve a acumular sin bajar la resolución
   let wood = [];   // árboles 3D junto a la cámara
   if (trees) {
-    const R0 = trees.R, m = trees.update(view.p, touch ? 60 : 100);
+    const R0 = trees.R, m = trees.update(view.p, treesOn && nTrees ? (touch ? 60 : 100) : 0);
     if (m) R.treeMask(m);
-    wood = trees.list(view, R, +q.get('arboles'));
+    wood = trees.list(view, R, nTrees);
     if (m || trees.R !== R0 || wood.length !== trees.drawn) swap = true;
     trees.drawn = wood.length;
   }
@@ -150,6 +153,7 @@ function draw(ts) {
     // Si a 60 fps no se llega ni a media resolución, se prefiere nitidez: 30 fps con un tercio más de resolución por eje
     const s60 = Math.sqrt((touch ? 17 : 15) / cost / full);
     if (s60 < .5) slow = true; else if (s60 > .66) slow = false;
+    if (ts - treesAt > 250 && !q.has('arboles')) { treesAt = ts; nTrees = quota(nTrees, trees?.drawn && trees.seen, s60, maxTrees); }
     scale = clamp(lerp(scale, s60 * (slow ? 1.36 : 1), .12), .3, Math.min(dpr, 1.25));
   }
   const still = cost ? clamp(Math.sqrt(95 / cost / full), Math.min(scale * 1.15, dpr), dpr) : dpr * .8;
@@ -427,6 +431,10 @@ function bindUI() {
   $('#path').checked = S.path; $('#path').onchange = (e) => { S.path = e.target.checked; dirty = true; };
   $('#mesh').checked = mesh.on; $('#mesh').disabled = !!R.noMesh;
   $('#mesh').onchange = (e) => { if (e.target.checked && saver > 1) mem.set('ahorro', saver = 1); mesh.on = e.target.checked; try { localStorage.setItem('malla', mesh.on ? 1 : 0); } catch {} dirty = true; note(); };
+  $('#trees').checked = treesOn; $('#trees').disabled = !!R.noMesh;
+  $('#trees').onchange = (e) => { treesOn = e.target.checked; try { localStorage.setItem('arboles', treesOn ? 1 : 0); } catch {} nTrees = maxTrees || 120; if (treesOn) plant(); else trees?.release(R); dirty = true; };
+  // en pantallas estrechas el menú empieza donde acaba la cabecera (el texto del cielo puede ocupar dos líneas)
+  new ResizeObserver(() => document.documentElement.style.setProperty('--below', Math.ceil($('.brand').getBoundingClientRect().bottom + 8) + 'px')).observe($('.brand'));
   // que la malla esté apagada no puede pasar inadvertido: se dice por qué y se ofrece encenderla
   $('#note').onclick = () => { if (mesh.failed) mesh.retry(); else { $('#mesh').checked = true; $('#mesh').onchange({ target: $('#mesh') }); } dirty = true; note(); };
   note(); setInterval(note, 2000);
@@ -458,6 +466,9 @@ function note() {
 const localQ = () => { try { return localStorage.getItem('calidad') ?? 'auto'; } catch { return 'auto'; } };
 function restart() { if (!restart.on) { restart.on = true; mem.set('ahorro', Math.min(2, saver + 1)); mem.set('abierto', null); $('#loadMsg').textContent = 'La GPU se ha reiniciado. Recargando…'; $('#load').classList.remove('done'); setTimeout(() => location.reload(), 800); } }
 
+const savedTrees = () => { try { return localStorage.getItem('arboles'); } catch { return null; } };
+/** Descarga los árboles la primera vez que hacen falta; si falla, queda la malla de fotos. */
+function plant() { if (!trees && !plant.on) { plant.on = true; treeFile().then((b) => { trees = new Trees(b, W); dirty = true; }).catch(() => { plant.on = false; }); } }
 // ------------------------------------------------------------------ arranque
 try {
   if (!('DecompressionStream' in window)) throw new Error('Actualiza el navegador: hace falta una versión de 2023 o posterior.');
@@ -471,7 +482,8 @@ try {
   await R.upload(data); R.data = { sdfN: data.sdfN };
   mesh.mask = data.mask;
   W = new World(data);   // se queda solo con lo que consulta la CPU
-  if (!R.noMesh && !saver && +q.get('arboles') > 0) treeFile().then((b) => { trees = new Trees(b, W); dirty = true; }).catch(() => {});   // sin ellos queda la malla
+  treesOn = !R.noMesh && !saver && maxTrees > 0 && (q.has('arboles') || savedTrees() !== '0');
+  if (treesOn) plant();
   for (const k in data) data[k] = null;
   cam = new Camera(W, start, calm);
   bindUI(); syncSky(); setMode(S.mode); resize(); syncTime();

@@ -124,6 +124,15 @@ export function skin(habit, k = 1) {
 
 const hash = (i) => { let x = Math.imul(i + 1, 0x9E3779B1); x ^= x >>> 15; x = Math.imul(x, 0x85EBCA6B); return ((x ^ x >>> 13) >>> 0) / 4294967296; };
 
+/**
+ * Cuántos árboles dibujar como máximo, según la resolución (píxeles por punto) a la que la GPU daría 60 fps: antes que
+ * perder nitidez se quitan árboles. `seen`: los que hay a la vista; si no hay ninguno, la culpa no es suya.
+ */
+export function quota(now, seen, sharp, max) {
+  if (sharp < .7 && seen) { const n = Math.floor(Math.min(now, seen) * .8); return n < 8 ? 0 : n; }
+  return sharp > .9 ? Math.min(max, Math.max(8, Math.ceil(now * 1.1))) : now;
+}
+
 export class Trees {
   /** `bytes`: trees.bin descomprimido (ver `inventory` en tools/bake.py). `world` da la cota del terreno. */
   constructor(bytes, world) {
@@ -194,7 +203,7 @@ export class Trees {
       if (z1 < -rad || Math.abs(o[0] * r[0] + o[2] * r[2]) > (z1 + rad) * tx + rad * 1.5) continue;   // fuera de la vista
       seen.push([far - rad, t, o, far]);
     }
-    seen.sort((a, b) => a[0] - b[0]);
+    seen.sort((a, b) => a[0] - b[0]); this.seen = seen.length;   // dibujados puede haber menos: las variantes se crean de una en una
     if (this.set.length) {
       const up = p[1] - this.tr[2], goal = seen.length > max ? Math.max(10, Math.min(this.r, Math.hypot(seen[max][0], up))) : this.r;
       this.tr[3] = this.R = Math.abs(goal - this.R) < .5 ? goal : this.R + (goal - this.R) * .12;
