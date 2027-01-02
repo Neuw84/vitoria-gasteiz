@@ -11,7 +11,6 @@ web/                 sitio estático, sin build ni dependencias; es lo que se pu
   js/camera.js       física de la cámara (muelles, inercia, rebote, vuelos)
   js/gpu.js          dos backends con la misma API: WebGPU y WebGL2
   js/mesh.js         mallas 3D Tiles de geoEuskadi (urbana 2026 y toda Euskadi 2025): streaming, nivel de detalle y memoria
-  js/trees.js        árboles 3D de cerca: generador por porte y semilla, selección junto a la cámara y máscara de copas
   js/data.js         descarga, descompresión y pirámide de máximos
   js/geo.js          UTM ↔ geográficas, posición del sol, consultas de altura y sol en CPU
   js/weather.js      Euskalmet (día) y Open-Meteo (horas) → parámetros del cielo
@@ -19,7 +18,7 @@ web/                 sitio estático, sin build ni dependencias; es lo que se pu
   shaders/*.{vert,frag}  GENERADOS por tools/build_shaders.sh: no editar a mano
   data/              capas horneadas (GENERADAS por tools/)
 tools/               download.py → bake.py → orto.py, bake_noise.py y mesh.py; config.py fija la extensión; publish.sh prepara el despliegue
-tests/               pruebas de Node (cámara, sol, meteorología, datos, malla 3D, árboles)
+tests/               pruebas de Node (cámara, sol, meteorología, datos, malla 3D)
 ```
 
 ## Comandos
@@ -36,7 +35,7 @@ python tools/mesh.py web/data              # solo la máscara de cobertura de la
 python tools/flight.py raw tools/sol_2025.json   # solo si cambia la malla de 2025: sol de su vuelo por zonas (15 min)
 ```
 
-Parámetros de URL para depurar: `gpu=webgl2`, `q=hd|lite`, `d=AAAA-MM-DD`, `t=minutos`, `cover=0..1`, `mode=0|1|2`, `malla=0|1`, `mb` (límite de la malla), `arboles=N` (enciende los árboles 3D, con ese máximo), `ahorro=0|1|2`, `path`, `dist`, `yaw`, `pitch`, `e`/`n` (UTM), `scale` (resolución fija), `muestras` (detiene la acumulación). `window.__map` expone el estado del render.
+Parámetros de URL para depurar: `gpu=webgl2`, `q=hd|lite`, `d=AAAA-MM-DD`, `t=minutos`, `cover=0..1`, `mode=0|1|2`, `malla=0|1`, `mb` (límite de la malla), `ahorro=0|1|2`, `path`, `dist`, `yaw`, `pitch`, `e`/`n` (UTM), `scale` (resolución fija), `muestras` (detiene la acumulación). `window.__map` expone el estado del render.
 
 ## Datasets
 
@@ -79,12 +78,6 @@ La atribución es obligatoria y debe seguir visible en el menú de la aplicació
 - *Sombras de la foto:* `unshade` lanza un rayo al sol del vuelo y aclara lo que quedó en sombra. En la malla urbana ese sol es fijo (acimut 210°, altura 49°; correlación de −0,25 a −0,56 en cinco zonas). La de 2025 se voló en varios días: `tools/flight.py` lo estima en 768 teselas y guarda una rejilla de 640 m (`tools/sol_2025.json`; dejando una fuera, error mediano de 5° en acimut y 3° en altura) que va en la máscara (`flightSun`).
 - *Sombras en los pueblos:* fuera del cuadrado LiDAR de la ciudad el campo de alturas no tiene edificios. Ahí, para la malla de 2025, el sol (el actual y el del vuelo) se comprueba además contra la propia malla en espacio de pantalla (`meshVisible`, 16 lecturas del G-buffer, hasta 40 m). Solo ve lo que está en pantalla.
 
-**Árboles 3D** (`trees.js`). Cerca de la cámara (100 m), los árboles del inventario municipal se dibujan como mallas propias en el mismo pase que la malla fotogramétrica, que los reconstruye como bultos o pinchos. En pruebas: apagados salvo que la URL lleve `arboles=N` (250 va bien en escritorio), hasta medir su coste en GPU reales.
-- *Datos:* `data/trees.bin` (posición, altura, copa y porte de 146 000 árboles; lo escribe `inventory` en `bake.py`): los 117 000 del inventario y 29 000 que solo ve el LiDAR (cimas del arbolado que en la ortofoto son verdes), para que cerca de la cámara no convivan árboles 3D y bultos. El porte sale de la especie (`habit`): redondeado, columnar, cónico o péndulo. Donde el LiDAR ve el árbol mandan su altura y su copa medidas (las celdas de arbolado se reparten entre los árboles por cercanía).
-- *Generación:* `tree(porte, semilla)` crea un árbol de referencia (tronco, dos niveles de ramas y tarjetas de hojas, unos 9 000 triángulos) y `skin` su atlas de corteza y hojas en un canvas. Hay 16 variantes por nivel de detalle, creadas al vuelo; cada ejemplar escala la suya a su altura y su copa y la gira. Los árboles de copa grande usan una variante con más hojas y menores, y a más de 45 m se baja un escalón.
-- *Dibujo:* son teselas de tipo 3 en `mesh.wgsl` (`Tile.s` lleva escala y giro). En el G-buffer el alfa distingue hojas (0,25) y corteza (0,125); `scene.wgsl` tiñe las hojas con el color de su copa en la ortofoto y no les aplica `unshade`.
-- *Recorte:* `Trees.update` rasteriza las copas elegidas en una máscara de 256 m alrededor de la cámara (`tTree`: distancia al borde y cota del terreno; se rehace cada 16 m); lo que el LiDAR da por arbolado junto a una copa elegida también cuenta. `fsMesh` descarta ahí la malla de fotos por encima de 1,8 m, y el rayo de la vista ignora la altura de árbol del LiDAR (`bare`, `crown`). Las sombras siguen saliendo del campo de alturas, que ya contiene esas copas.
-
 **Memoria.** En un móvil, pasarse hace que el sistema cierre la pestaña sin avisar.
 - *Carga:* las capas se descomprimen fila a fila (`rows` en `data.js`), sin copias enteras, y suben a la GPU de una en una. Quien añada capas debe seguir ese patrón.
 - *Malla 3D:* entre 110 y 600 MB según `navigator.deviceMemory` y si es táctil, a repartir entre las dos mallas. `trim` estima lo que ocupará el detalle elegido (por malla y nivel, `sizes`) y lo rebaja hasta que cabe; no descarga si no hay sitio. Las texturas ya vienen ajustadas a su nivel (~2 px por téxel): reducirlas solo emborrona.
@@ -119,7 +112,7 @@ La atribución es obligatoria y debe seguir visible en el menú de la aplicació
 ## Reglas al modificar
 
 1. Un único origen de shaders: edita WGSL, regenera GLSL y comprueba **los dos** backends. Evita compute y `textureGather`: romperían la traducción a GLSL ES 3.0.
-2. `Tile` en `mesh.wgsl` y el `U.set` de `geometry` en `gpu.js` también van a la par. `Uniforms` en `common.wgsl`, el `U.set([...])` de `main.js` y `UNIFORMS` en `gpu.js` van en el mismo orden. Las fórmulas del cielo están duplicadas en `skyCPU`.
+2. `Uniforms` en `common.wgsl`, el `U.set([...])` de `main.js` y `UNIFORMS` en `gpu.js` van en el mismo orden. Las fórmulas del cielo están duplicadas en `skyCPU`.
 3. No uses filtrado por hardware para el terreno: 8/16 bits de precisión dejan escalones.
 4. Chromium headless con SwiftShader pierde el dispositivo WebGPU al presentar en canvas, incluso sin código propio. Para probarlo ahí, sustituye `getCurrentTexture` por una textura propia.
 5. El dominio publicado guarda en caché `.js`, `.css` y datos 31 días (Cloudflare), pero no los `.wgsl`. Por eso `tools/publish.sh` mueve código y datos a carpetas con el hash de su contenido y solo `index.html` conserva la ruta: nunca publiques `web/` tal cual ni cargues nada con rutas fijas.

@@ -6,7 +6,7 @@ const shader = async (n) => {
   if (!r.ok) throw new Error('Shader no encontrado: ' + n);
   return r.text();
 };
-export const UNIFORMS = 72;
+export const UNIFORMS = 68;
 
 export async function createRenderer(canvas, force) {
   let cause = navigator.gpu ? '' : 'WebGPU: no disponible';
@@ -33,11 +33,10 @@ function layers(d) {
     { b: 7, fmt: 'srgb', n: d.regN, images: d.reg },
     { b: 13, fmt: 'r16float', n: d.roofN, get data() { return toHalf(d.roofFull, d.meta.qz); } },
     { b: 16, fmt: 'r8unorm', n: 1280, data: d.mask },
-    { b: 18, fmt: 'rgba8unorm', n: 256, data: new Uint8Array(256 * 256 * 4) },   // copas de los árboles 3D (ver trees.js)
     { b: 10, fmt: 'rg8unorm', n: d.noiseN, data: d.noise, vol: true },
   ];
 }
-const GEO = ['rgba8unorm-srgb', 'rgba32float'], MAX_TILES = 512, SHADOW_N = 512, ONE = [1, 1, 1, 0];   // SHADOW_N: como en common.wgsl   // G-buffer de la malla: foto | normal y distancia
+const GEO = ['rgba8unorm-srgb', 'rgba32float'], MAX_TILES = 512, SHADOW_N = 512;   // SHADOW_N: como en common.wgsl   // G-buffer de la malla: foto | normal y distancia
 const BPP = { r16uint: 2, r16float: 2, rgba8unorm: 4, r8unorm: 1, rg8unorm: 2 };
 
 class WebGPU {
@@ -54,7 +53,7 @@ class WebGPU {
     const tex = (binding, sampleType = 'float', viewDimension = '2d') => ({ binding, visibility: F, texture: { sampleType, viewDimension } });
     this.sceneL = D.createBindGroupLayout({ entries: [
       { binding: 0, visibility: F, buffer: {} }, tex(1, 'uint', '2d-array'), tex(2, 'uint', '2d-array'),
-      ...[3, 4, 5, 6, 7, 8, 9].map((b) => tex(b)), tex(10, 'float', '3d'), { binding: 11, visibility: F, sampler: {} }, { binding: 12, visibility: F, sampler: {} }, tex(13), tex(14), tex(15, 'unfilterable-float'), tex(16), tex(17), tex(18)] });
+      ...[3, 4, 5, 6, 7, 8, 9].map((b) => tex(b)), tex(10, 'float', '3d'), { binding: 11, visibility: F, sampler: {} }, { binding: 12, visibility: F, sampler: {} }, tex(13), tex(14), tex(15, 'unfilterable-float'), tex(16), tex(17)] });
     this.dispL = D.createBindGroupLayout({ entries: [{ binding: 0, visibility: F, buffer: {} }, tex(1), tex(2), { binding: 3, visibility: F, sampler: {} }] });
     const pipe = (code, layout, targets) => {
       const module = D.createShaderModule({ code });
@@ -68,8 +67,8 @@ class WebGPU {
       pipe(common + scene, this.sceneL, mrt), pipe(common + clouds, this.sceneL, mrt), pipe(common + shadow, this.sceneL, mrt), pipe(display, this.dispL, [fmt]), pipe(blit, 'auto', ['rgba8unorm-srgb'])]);
     const M = D.createShaderModule({ code: common + mesh }), V = GPUShaderStage.VERTEX;
     this.meshL = [
-      D.createBindGroupLayout({ entries: [{ binding: 0, visibility: V | F, buffer: {} }, { binding: 20, visibility: V | F, buffer: { hasDynamicOffset: true, minBindingSize: 32 } },
-        tex(18), tex(21), { binding: 22, visibility: F, sampler: {} }] })];
+      D.createBindGroupLayout({ entries: [{ binding: 0, visibility: V, buffer: {} }, { binding: 20, visibility: V | GPUShaderStage.FRAGMENT, buffer: { hasDynamicOffset: true, minBindingSize: 16 } },
+        tex(21), { binding: 22, visibility: F, sampler: {} }] })];
     this.pMesh = await D.createRenderPipelineAsync({
       layout: D.createPipelineLayout({ bindGroupLayouts: this.meshL }),
       vertex: { module: M, entryPoint: 'vsMesh', buffers: [{ arrayStride: 20, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'unorm16x2' }, { shaderLocation: 2, offset: 16, format: 'snorm8x4' }] }] },
@@ -119,9 +118,6 @@ class WebGPU {
     await D.queue.onSubmittedWorkDone();   // vacía las colas de copia
   }
 
-  /** Sube la máscara de copas de los árboles 3D (RGBA, 256²). */
-  treeMask(data) { this.dev.queue.writeTexture({ texture: this.raw[18] }, data, { bytesPerRow: 1024 }, [256, 256]); }
-
   mips(t, n) {
     const e = this.dev.createCommandEncoder();
     for (let m = 1; m < n; m++) {
@@ -146,7 +142,7 @@ class WebGPU {
     const v = buf(vert, GPUBufferUsage.VERTEX), i = buf(index, GPUBufferUsage.INDEX);
     D.popErrorScope().then((e) => { if (e) this.onFull?.(); });
     return { bytes, t, v, i, n: index.length, f: index.BYTES_PER_ELEMENT === 4 ? 'uint32' : 'uint16',
-      g: D.createBindGroup({ layout: this.meshL[0], entries: [{ binding: 0, resource: { buffer: this.u.scene } }, { binding: 20, resource: { buffer: this.u.tiles, size: 32 } }, { binding: 18, resource: this.tex[18] },
+      g: D.createBindGroup({ layout: this.meshL[0], entries: [{ binding: 0, resource: { buffer: this.u.scene } }, { binding: 20, resource: { buffer: this.u.tiles, size: 16 } },
         { binding: 21, resource: t.createView() }, { binding: 22, resource: this.aniso }] }) };
   }
   freeTile(k) { this.dev.queue.onSubmittedWorkDone().then(() => { k.t.destroy(); k.v.destroy(); k.i.destroy(); }); }
@@ -159,7 +155,7 @@ class WebGPU {
       const t = [...GEO, 'depth32float'].map((format, i) => this.dev.createTexture({ size: [w, h], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | (i < 2 ? GPUTextureUsage.TEXTURE_BINDING : 0) }));
       s = this.geo = { w, h, t, v: t.map((x) => x.createView()) };
     }
-    const U = new Float32Array(Math.max(tiles.length, 1) * 64); tiles.forEach((k, i) => U.set([...k.o, k.kind, ...(k.s ?? ONE)], i * 64));
+    const U = new Float32Array(Math.max(tiles.length, 1) * 64); tiles.forEach((k, i) => U.set([...k.o, k.kind], i * 64));
     this.dev.queue.writeBuffer(this.u.tiles, 0, U);
     const p = e.beginRenderPass({ colorAttachments: [0, 1].map((i) => ({ view: s.v[i], loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] })),
       depthStencilAttachment: { view: s.v[2], depthLoadOp: 'clear', depthStoreOp: 'discard', depthClearValue: 0 } });
@@ -191,7 +187,7 @@ class WebGPU {
     const group = (ubo, t7, hist, t17 = Sh.v[0]) => D.createBindGroup({ layout: this.sceneL, entries: [
       { binding: 0, resource: { buffer: ubo } }, ...[1, 2, 3, 4, 5, 6].map((b) => ({ binding: b, resource: this.tex[b] })), { binding: 7, resource: t7 },
       { binding: 8, resource: hist[0] }, { binding: 9, resource: hist[1] }, { binding: 10, resource: this.tex[10] }, { binding: 11, resource: this.lin }, { binding: 12, resource: this.rep }, { binding: 13, resource: this.tex[13] },
-      { binding: 14, resource: G[0] }, { binding: 15, resource: G[1] }, { binding: 16, resource: this.tex[16] }, { binding: 17, resource: t17 }, { binding: 18, resource: this.tex[18] }] });
+      { binding: 14, resource: G[0] }, { binding: 15, resource: G[1] }, { binding: 16, resource: this.tex[16] }, { binding: 17, resource: t17 }] });
     if (shadow) pass(this.pShadow, Sh.v, group(this.u.scene, this.tex[7], Sp.v, this.tex[16]));   // no puede leerse a sí mismo
     pass(this.pScene, S.v, group(this.u.scene, this.tex[7], Sp.v));
     const C = this.slot('c' + i, cw, ch), Cp = this.slots['c' + r] ?? this.slot('c' + r, cw, ch);
@@ -224,7 +220,7 @@ class WebGL2 {
       g.useProgram(p);
       for (let k = 0; k < g.getProgramParameter(p, g.ACTIVE_UNIFORM_BLOCKS); k++) g.uniformBlockBinding(p, k, g.getActiveUniformBlockName(p, k).startsWith('Tile') ? 1 : 0);
       const binds = [];
-      for (let b = 1; b < 24; b++) { const l = g.getUniformLocation(p, `_group_0_binding_${b}_fs`); if (l) { g.uniform1i(l, binds.length); binds.push(b); } }
+      for (let b = 1; b < 22; b++) { const l = g.getUniformLocation(p, `_group_0_binding_${b}_fs`); if (l) { g.uniform1i(l, binds.length); binds.push(b); } }
       return { p, binds };
     };
     [this.pScene, this.pCloud, this.pDisp, this.pMesh, this.pShadow] = await Promise.all(['scene', 'clouds', 'display', 'mesh', 'shadow'].map(prog));
@@ -242,7 +238,6 @@ class WebGL2 {
     g.pixelStorei(g.UNPACK_COLORSPACE_CONVERSION_WEBGL, g.NONE);
     for (const l of layers(data)) await this.put(l);
   }
-  treeMask(data) { const g = this.g; g.activeTexture(g.TEXTURE0); g.bindTexture(...this.tex[18]); g.texSubImage2D(g.TEXTURE_2D, 0, 0, 0, 256, 256, g.RGBA, g.UNSIGNED_BYTE, data); }
   async setCity(n, get) { const old = this.tex[6]; await this.put({ b: 6, fmt: 'srgb', n, images: [get] }); this.g.deleteTexture(old[1]); }
 
   async put(l) {
@@ -307,13 +302,12 @@ class WebGL2 {
     g.clearBufferfv(g.COLOR, 0, [0, 0, 0, 0]); g.clearBufferfv(g.COLOR, 1, [0, 0, 0, 0]); g.clearBufferfv(g.DEPTH, 0, [0]);
     if (!tiles.length) return s.v;
     const p = this.pMesh, A = this.step ??= Math.max(256, g.getParameter(g.UNIFORM_BUFFER_OFFSET_ALIGNMENT)), U = new Float32Array(tiles.length * A / 4);
-    tiles.forEach((k, i) => U.set([...k.o, -k.kind, ...(k.s ?? ONE)], i * A / 4));
+    tiles.forEach((k, i) => U.set([...k.o, -k.kind], i * A / 4));
     g.useProgram(p.p); g.enable(g.DEPTH_TEST); g.depthFunc(g.GREATER);
     g.bindBufferBase(g.UNIFORM_BUFFER, 0, this.u); g.bufferData(g.UNIFORM_BUFFER, u, g.DYNAMIC_DRAW);
     g.bindBuffer(g.UNIFORM_BUFFER, this.ut); g.bufferData(g.UNIFORM_BUFFER, U, g.DYNAMIC_DRAW);
-    g.activeTexture(g.TEXTURE0 + p.binds.indexOf(18)); g.bindTexture(...this.tex[18]);
-    g.activeTexture(g.TEXTURE0 + p.binds.indexOf(21));
-    tiles.forEach(({ tile: k }, i) => { g.bindBufferRange(g.UNIFORM_BUFFER, 1, this.ut, i * A, 32); g.bindTexture(g.TEXTURE_2D, k.t); g.bindVertexArray(k.a); g.drawElements(g.TRIANGLES, k.n, k.f, 0); });
+    g.activeTexture(g.TEXTURE0);
+    tiles.forEach(({ tile: k }, i) => { g.bindBufferRange(g.UNIFORM_BUFFER, 1, this.ut, i * A, 16); g.bindTexture(g.TEXTURE_2D, k.t); g.bindVertexArray(k.a); g.drawElements(g.TRIANGLES, k.n, k.f, 0); });
     g.disable(g.DEPTH_TEST); g.bindVertexArray(this.vao);
     return s.v;
   }
