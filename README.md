@@ -28,6 +28,6 @@ La malla urbana cubre 57 km²; en el resto del mapa se usa la de 2025, con menos
 
 ## Licencias
 
-Código: [MIT](LICENSE). Datos de `web/data`, derivados de fuentes CC BY 4.0: geoEuskadi (Eusko Jaurlaritza / Gobierno Vasco), Catastro de la Diputación Foral de Álava, PNOA e IGN (scne.es). Predicción: Euskalmet y Open-Meteo (CC BY 4.0).
+Código: [MIT](LICENSE). Datos de `web/data`, derivados de fuentes CC BY 4.0: geoEuskadi (Eusko Jaurlaritza / Gobierno Vasco), Catastro de la Diputación Foral de Álava, Ayuntamiento de Vitoria-Gasteiz (arbolado urbano), PNOA e IGN (scne.es). Predicción: Euskalmet y Open-Meteo (CC BY 4.0).
 
 Datasets, técnicas y estructura: [AGENTS.md](AGENTS.md).

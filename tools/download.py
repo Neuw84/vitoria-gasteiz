@@ -73,8 +73,13 @@ HID = "https://www.geo.euskadi.eus/cartografia/DatosDescarga/Cartografia_Basica/
 WATER = ("BTA_HID_AGUAS_A", "BTA_HID_CORRIENTES_A")
 for n in WATER:
     jobs.append((f"{HID}/{n}_5000_DICIEMBRE_2025.zip", f"{BTA}/{n}.zip"))
+# inventario municipal de arbolado: un shapefile de puntos dentro de un .7z
+jobs.append(("https://www.vitoria-gasteiz.org/docs/j34/catalogo/02/44/arboladourbano26.7z", f"{OUT}/arbolado.7z"))
 with ThreadPoolExecutor(4) as ex:
     list(ex.map(get, jobs))
+import py7zr
+with py7zr.SevenZipFile(f"{OUT}/arbolado.7z") as z:
+    z.extractall(f"{OUT}/arbolado")
 for n in WATER:
     with zipfile.ZipFile(f"{BTA}/{n}.zip") as z:
         z.extractall(f"{BTA}/{n}")
