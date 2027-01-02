@@ -181,13 +181,45 @@ def habit(name):
     return 1 if g in SLIM or any(k in low for k in SLIM[1:]) else 2 if g in CONE else 3 if g in WEEP else 0
 
 
-def inventory(tree, box):
+def canopy(mdt, houses):
+    """Altura sobre el terreno de lo que no es edificio en la malla de 2026, o None si no se ha bajado."""
+    path = f"{RAW}/malla_2026.npy"
+    if not os.path.exists(path):
+        log("sin raw/malla_2026.npy (tools/canopy.py): copas según LiDAR e inventario")
+        return None
+    seen = np.nan_to_num(np.load(path) - mdt, nan=0).clip(0, 50).astype(np.float32)
+    seen[ndi.binary_dilation(houses, iterations=2)] = 0      # las fachadas de la malla se salen de la huella
+    return ndi.grey_opening(seen, 3)
+
+
+def crowns(seen, pos, h, d):
+    """Mide los árboles de posición `pos` (fila, columna) sobre `seen`, la altura de las copas en la malla de fotos.
+
+    Devuelve altura y diámetro corregidos donde la malla ve el árbol (los demás conservan h y d), y las celdas de
+    copa. Cada celda es del tronco más cercano, sin pasar del radio que da de sí un árbol de esa altura.
+    """
+    j, i = pos.astype(int).T
+    top = ndi.maximum_filter(seen, 3)[j, i]
+    ok = top > np.maximum(1.8, .5 * h)          # si se ve mucho más bajo, la malla no lo ha reconstruido
+    h = np.where(ok, np.minimum(top, np.maximum(2.2 * h, h + 4)), h)
+    cj, ci = np.nonzero(seen > 1.8)
+    dist, who = cKDTree(pos).query(np.c_[cj, ci] + .5, distance_upper_bound=10)
+    keep = np.isfinite(dist)
+    cj, ci, dist, who = cj[keep], ci[keep], dist[keep], who[keep]
+    keep = ok[who] & (dist < .65 * h[who] + 1) & (seen[cj, ci] > .5 * h[who])
+    cj, ci, who = cj[keep], ci[keep], who[keep]
+    wide = 2 * np.sqrt(np.bincount(who, minlength=len(pos)) / np.pi)
+    return h, np.where(ok & (wide > .7 * d), wide, d), ok, (cj, ci, np.minimum(seen[cj, ci], h[who] * 1.1))
+
+
+def inventory(tree, box, seen=None):
     """Añade los árboles del inventario municipal que el LiDAR no recoge (jóvenes o de copa estrecha).
 
     La altura y el diámetro de copa vienen en rangos: se toma el centro y se estampa una cúpula.
     Guarda además trees.bin, con esos árboles y los que solo ve el LiDAR, para dibujarlos en 3D de cerca:
     n (u32) y, por columnas, x y z (u16, ×1/8 m desde la esquina noroeste), altura (u8, ×0,2 m),
     copa (u8, ×0,1 m) y porte (u8), ordenados por celdas de 64 m.
+    Con `seen` (tools/canopy.py) mandan la altura y la copa que se ven en la malla de 2026, también para las sombras.
     """
     path = f"{RAW}/arbolado/arboladourbano26"
     if not os.path.exists(path + ".shp"):
@@ -217,8 +249,8 @@ def inventory(tree, box):
     log("arbolado: %d árboles en el inventario, %d añadidos porque no están en el LiDAR; celdas con árbol %.3f → %.3f"
         % (len(j), miss.sum(), (tree > 0).mean(), (out > 0).mean()))
     # donde el LiDAR sí ve el árbol, su altura medida vale más que el rango del inventario
-    seen = ndi.maximum_filter(tree, 5)[j, i]
-    h = np.where(miss, h, np.clip(seen, h * .6, h * 1.5))
+    lidar = ndi.maximum_filter(tree, 5)[j, i]
+    h = np.where(miss, h, np.clip(lidar, h * .6, h * 1.5))
     # árboles que el inventario no trae (parques, fincas, bosque): cimas del LiDAR que en la ortofoto son verdes
     rgb = np.asarray(orto("city", 4)).astype(np.int16)
     green = ndi.uniform_filter((2 * rgb[..., 1] - rgb[..., 0] - rgb[..., 2]).astype(np.float32), 5) > 4
@@ -241,6 +273,11 @@ def inventory(tree, box):
     log("arbolado: %d árboles más detectados en el LiDAR; copa mediana %.1f m (inventario) y %.1f m" % (len(pj), np.median(d), np.median(pd)))
     y, x, h, d = np.r_[y, pj + .5], np.r_[x, pi + .5], np.r_[h, ph], np.r_[d, pd]
     kind = np.r_[kind, np.where(ph > 2.6 * pd, 1, 0)]   # sin especie: columnar si es mucho más alto que ancho
+    if seen is not None:
+        h0 = h
+        h, d, ok, (cj, ci, v) = crowns(seen, np.c_[y, x], h, d)
+        np.maximum.at(out, (cj, ci), v.astype(out.dtype))
+        log("arbolado: %d árboles medidos en la malla de 2026 (%d más de 1,5 veces más altos); celdas con árbol %.3f" % (ok.sum(), (h > 1.5 * h0).sum(), (out > 0).mean()))
     j, i = y.astype(int), x.astype(int)
     o = np.lexsort((i, j // 64 * 128 + i // 64))
     cols = [np.round(x[o] * 8).astype("<u2"), np.round(y[o] * 8).astype("<u2"), np.round(h[o] / .2).clip(1, 255).astype(np.uint8),
@@ -354,7 +391,7 @@ def main():
     tree = np.where(near, 0, np.clip(nd, 0, 50))
     tree = ndi.grey_opening(np.where(near, 0, ndi.grey_closing(tree, 5)), 3)
     tree[tree < 1.8] = 0
-    tree = np.where(near, 0, inventory(tree, c))
+    tree = np.where(near, 0, inventory(tree, c, canopy(mdt, ids > 0)))
     tree2 = block(tree, 2, np.max) * .5 + block(tree, 2) * .5
     tree2 *= np.kron(w > .05, np.ones((2, 2)))
     wat = water(c, 4096)

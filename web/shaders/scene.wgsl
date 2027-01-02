@@ -287,6 +287,8 @@ fn meshSurface(p: vec3f, rd: vec3f, foot: f32, n: vec3f, alb: vec3f) -> Surf {
 fn freeOrigin(p: vec3f, n: vec3f) -> vec3f {
   if (!inCity(p.xz)) { return p + n * 2.0 + vec3f(0.0, max(height(p.xz) - p.y, 0.0) * step(height(p.xz) - p.y, 4.0), 0.0); }
   var o = p + n * 0.15;
+  // suelo bajo una copa: se queda dentro y `fs` busca la luz desde lo alto (subirlo a saltos dejaba rayas en el borde)
+  if (n.y > 0.5 && p.y < ground(p.xz) + 1.0 && height(o.xz) > o.y + 0.5 && sdf(o.xz) <= 0.0) { return o; }
   for (var i = 1; i < 5; i++) {
     if (o.y > height(o.xz) + 0.03) { return o; }
     o = p + n * (0.15 + 0.6 * f32(i));
@@ -369,12 +371,13 @@ struct FOut { @location(0) col: vec4f, @location(1) dist: f32 }
       o = ro + rd * h.a + s.n * (select(1.6, 0.06, inCity(p.xz)) + foot * 0.5 + h.t * 0.0004);
     }
     // Bajo las copas: el campo de alturas las trata como columnas macizas. La luz se busca desde lo alto de la copa y se
-    // atenúa con lo que hay encima: al suelo llegan manchas de sol; a las hojas, según su profundidad.
+    // atenúa con lo que hay encima: al suelo llegan manchas de sol; a las hojas, según su profundidad. Vale para toda la
+    // malla de fotos, con o sin árboles 3D. Las horas de sol no cuentan esas manchas: bajo una copa hay sombra.
     var thruSun = 1.0;
     var thruSky = 1.0;
-    if (u.tr.w > 0.0 && inCity(p.xz)) {
+    if ((mesh || u.tr.w > 0.0) && inCity(p.xz) && (leaf || mode < 0.5 || mode > 1.5)) {
       let top = height(o.xz);
-      if (top > o.y && sdf(o.xz) <= 0.0 && inCrown(o.xz)) {
+      if (top > o.y && sdf(o.xz) <= 0.0 && (mesh || inCrown(o.xz))) {
         let deep = top - o.y;
         if (leaf) {
           thruSun = exp(-deep * 0.45);
@@ -382,7 +385,15 @@ struct FOut { @location(0) col: vec4f, @location(1) dist: f32 }
         } else {
           let q = p.xz + u.sun.xz / max(u.sun.y, 0.25) * min(deep, 8.0);
           thruSun = 0.06 + 0.8 * smoothstep(0.60, 0.80, 0.55 * vnoise(q * 1.3) + 0.45 * vnoise(q * 3.1 + 7.0));
-          thruSky = 0.38;
+          // un árbol suelto deja entrar el cielo por los lados; en un bosque, casi nada
+          var open = 0.0;
+          for (var i = 0; i < 4; i++) {
+            let e = vec2f(f32(select(-6, 6, i % 2 == 0)), f32(select(-6, 6, i < 2)));
+            open += 0.25 * step(height(o.xz + e), o.y + 2.5);
+          }
+          let rim = smoothstep(0.3, 2.5, deep);   // el borde inclinado de la copa apenas tapa
+          thruSun = mix(1.0, thruSun, rim);
+          thruSky = mix(1.0, 0.38 + 0.42 * open, rim);
         }
         o = vec3f(o.x, top + 0.1, o.z);
       }
