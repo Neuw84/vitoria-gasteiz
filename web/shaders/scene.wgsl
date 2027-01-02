@@ -178,8 +178,8 @@ fn surface(p: vec3f, rd: vec3f, foot: f32, back: f32) -> Surf {
 // ---------------------------------------------------------------- malla fotogramétrica
 
 fn inMesh(p: vec2f) -> bool {
-  let c = vec2i(floor(p / 32.0)) + 256;
-  return min(c.x, c.y) >= 0 && max(c.x, c.y) < 512 && textureLoad(tMask, c, 0).x > 0.5;
+  let c = vec2i(floor((p - REG_MIN) / 32.0));
+  return min(c.x, c.y) >= 0 && max(c.x, c.y) < 1280 && textureLoad(tMask, c, 0).x > 0.25;
 }
 
 // ¿Está cubierto por la malla todo el tramo a-b? Entonces el campo de alturas no puede tapar nada que la malla no tape.
@@ -316,9 +316,10 @@ struct FOut { @location(0) col: vec4f, @location(1) dist: f32 }
     var s: Surf;
     var o: vec3f;
     if (mesh) {
-      s = meshSurface(p, rd, foot, geo.xyz, textureLoad(tPix, vec2i(fc.xy), 0).xyz);
+      let pix = textureLoad(tPix, vec2i(fc.xy), 0);
+      s = meshSurface(p, rd, foot, geo.xyz, pix.xyz);
       o = freeOrigin(p, s.n) + s.n * (foot * 0.5 + h.t * 0.0004);
-      if (mode < 0.5) { s.alb = unshade(s.alb, o, s.n, rnd(px, 4.0)); }
+      if (mode < 0.5 && pix.w > 0.75) { s.alb = unshade(s.alb, o, s.n, rnd(px, 4.0)); }   // solo la malla urbana: el vuelo de 2025 tuvo otro sol
     } else {
       s = surface(p, rd, foot / max(-rd.y, 0.25) * 0.7, h.t - h.a);
       o = ro + rd * h.a + s.n * (select(1.6, 0.06, inCity(p.xz)) + foot * 0.5 + h.t * 0.0004);

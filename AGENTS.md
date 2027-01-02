@@ -10,7 +10,7 @@ web/                 sitio estático, sin build ni dependencias; es lo que se pu
   js/main.js         estado, bucle de fotogramas, luz, rótulos, gestos e interfaz
   js/camera.js       física de la cámara (muelles, inercia, rebote, vuelos)
   js/gpu.js          dos backends con la misma API: WebGPU y WebGL2
-  js/mesh.js         malla 3D Tiles de geoEuskadi: streaming, nivel de detalle y memoria
+  js/mesh.js         mallas 3D Tiles de geoEuskadi (urbana 2026 y toda Euskadi 2025): streaming, nivel de detalle y memoria
   js/data.js         descarga, descompresión y pirámide de máximos
   js/geo.js          UTM ↔ geográficas, posición del sol, consultas de altura y sol en CPU
   js/weather.js      Euskalmet (día) y Open-Meteo (horas) → parámetros del cielo
@@ -31,7 +31,7 @@ sh tools/build_shaders.sh                  # tras tocar cualquier .wgsl (cargo i
 pip install -r requirements.txt            # solo para regenerar datos (~0,8 GB, unos 10 min)
 python tools/download.py raw bta && python tools/bake.py raw bta web/data
 python tools/orto.py raw web/data && python tools/bake_noise.py web/data
-python tools/mesh.py web/data              # solo la máscara de cobertura de la malla 3D
+python tools/mesh.py web/data              # solo la máscara de cobertura de las mallas 3D
 ```
 
 Parámetros de URL para depurar: `gpu=webgl2`, `q=hd|lite`, `d=AAAA-MM-DD`, `t=minutos`, `cover=0..1`, `mode=0|1|2`, `malla=0|1`, `mb` (límite de la malla), `ahorro=0|1|2`, `path`, `dist`, `yaw`, `pitch`, `e`/`n` (UTM), `scale` (resolución fija), `muestras` (detiene la acumulación). `window.__map` expone el estado del render.
@@ -42,6 +42,7 @@ Parámetros de URL para depurar: `gpu=webgl2`, `q=hd|lite`, `d=AAAA-MM-DD`, `t=m
 |---|---|---|---|
 | Terreno y superficie de la ciudad, 1 m | MDT y MDS LiDAR «más actualizada», geoEuskadi | WCS `geo.euskadi.eus/WCS_KARTOGRAFIA` | CC BY 4.0 |
 | Edificios, calles y árboles con fotos reales | Malla 3D de Vitoria 2026 (3D Tiles 1.1), geoEuskadi | `geo.euskadi.eus/…/3d_tiles_VITORIA_2026/3DTilesServer`, con CORS, sin clave, en cada visita | CC BY 4.0 (aviso general del portal; el servicio no trae metadatos propios) |
+| Campos, montes y pueblos de los alrededores con fotos reales | Malla 3D de toda Euskadi 2025 (3D Tiles 1.1), geoEuskadi | `geo.euskadi.eus/cartografia/DatosDescarga/Cartografia_Basica/3DTiles/2025/tileset.json`, con CORS, sin clave, en cada visita | CC BY 4.0 (aviso general del portal) |
 | Edificios: huella, año, plantas, altura | Edificios INSPIRE, Catastro de Álava (DFA) | WFS `geo.araba.eus/WFS_INSPIRE_BU` | CC BY 4.0 |
 | Ríos, embalses y lagunas | BTA 1:5000 Hidrografía, geoEuskadi | ZIP en `geo.euskadi.eus/cartografia/DatosDescarga` | CC BY 4.0 |
 | Terreno de los alrededores, 5 m | MDT05, IGN | WCS `servicios.idee.es/wcs-inspire/mdt` | CC BY 4.0 scne.es |
@@ -52,7 +53,7 @@ Parámetros de URL para depurar: `gpu=webgl2`, `q=hd|lite`, `d=AAAA-MM-DD`, `t=m
 
 Por qué el IGN fuera de la ciudad: el LiDAR vasco no cubre Treviño (Burgos). Los dos modelos coinciden con 4 mm de desfase mediano.
 
-Otras fuentes estudiadas: 3D Tiles de geoEuskadi 2025 (toda Euskadi; sin integrar) y Gaussian Splatting urbano 2026 (sin evaluar), API REST de Euskalmet (exige clave, no apta aquí), Copernicus DEM y Overture/OSM (peores o con ODbL), Catastro nacional (no cubre Álava).
+Otras fuentes estudiadas: Gaussian Splatting urbano 2026 de geoEuskadi (sin evaluar), API REST de Euskalmet (exige clave, no apta aquí), Copernicus DEM y Overture/OSM (peores o con ODbL), Catastro nacional (no cubre Álava).
 
 La atribución es obligatoria y debe seguir visible en el menú de la aplicación.
 
@@ -68,13 +69,15 @@ La atribución es obligatoria y debe seguir visible en el menú de la aplicació
 
 **Malla fotogramétrica** (`mesh.js`, `mesh.wgsl`). Es la excepción a lo anterior: un pase previo rasteriza las teselas a un G-buffer (foto, normal, distancia) con el mismo jitter que los rayos, y `scene.wgsl` lo usa como impacto primario. Si todo el tramo del rayo cae dentro de la cobertura (`meshSpan`), ni se traza el rayo principal contra el LiDAR. Sol, sombras, cielo y rebote se siguen trazando contra el campo de alturas LiDAR; `freeOrigin` saca el origen del rayo de ese campo, que difiere ~1 m de la malla.
 - *Detalle:* error geométrico proyectado en pantalla, reemplazo padre→hijos, descarte por frustum, una tesela demasiado basta cede el sitio al modelo LiDAR, y límite de memoria (ver «Memoria»).
-- *Cobertura:* 57 km². `data/malla.png` marca las celdas cubiertas; fuera de ellas, o si el servicio falla, se ve el modelo LiDAR con fachadas procedurales.
-- *Altura:* se baja 0,45 m (desfase mediano con el LiDAR en zonas llanas).
-- *Sombras de la foto:* `unshade` lanza un rayo al sol del vuelo (acimut 210°, altura 49°; correlación de −0,25 a −0,56 en cinco zonas) y aclara lo que quedó en sombra.
+- *Dos mallas:* la urbana de Vitoria 2026 (57 km², ~4 cm por téxel, coordenadas UTM en la extensión `ESRI_crs`) y la de toda Euskadi 2025 (~17 cm, el resto del mapa). La de 2025 viene en geocéntricas con una matriz por nodo: `readNode` acumula las matrices y `readGlb` pasa cada vértice a UTM (`fromEcef` en `geo.js`). Sus cotas son elipsoidales: `geoid` resta la ondulación, un plano ajustado con seis zonas llanas.
+- *Cobertura:* `data/malla.png` (celdas de 32 m sobre toda la región): 255 = malla urbana, 128 = solo la de 2025. Donde manda la urbana, los nodos de 2025 no se piden y a sus teselas se les quitan los triángulos. Fuera de la máscara, o si el servicio falla, se ve el modelo LiDAR con fachadas procedurales.
+- *Huecos:* si un padre no sirve (sin cargar o demasiado basto) se dibujan los hijos que haya y el modelo LiDAR rellena el resto, píxel a píxel.
+- *Altura:* la urbana se baja 0,45 m (desfase mediano con el LiDAR en zonas llanas).
+- *Sombras de la foto:* solo en la malla urbana, `unshade` lanza un rayo al sol del vuelo (acimut 210°, altura 49°; correlación de −0,25 a −0,56 en cinco zonas) y aclara lo que quedó en sombra.
 
 **Memoria.** En un móvil, pasarse hace que el sistema cierre la pestaña sin avisar.
 - *Carga:* las capas se descomprimen fila a fila (`rows` en `data.js`), sin copias enteras, y suben a la GPU de una en una. Quien añada capas debe seguir ese patrón.
-- *Malla 3D:* entre 110 y 600 MB según `navigator.deviceMemory` y si es táctil. `trim` estima lo que ocupará el detalle elegido y lo rebaja hasta que cabe; no descarga si no hay sitio. Las texturas ya vienen ajustadas a su nivel (~2 px por téxel): reducirlas solo emborrona.
+- *Malla 3D:* entre 110 y 600 MB según `navigator.deviceMemory` y si es táctil, a repartir entre las dos mallas. `trim` estima lo que ocupará el detalle elegido (por malla y nivel, `sizes`) y lo rebaja hasta que cabe; no descarga si no hay sitio. Las texturas ya vienen ajustadas a su nivel (~2 px por téxel): reducirlas solo emborrona.
 - *Ortofoto:* en táctil se usa `city_mini.webp` mientras la malla tapa la ciudad, y `city_lite.webp` si no (`syncOrtho`).
 - *Recuperación:* si la pestaña se cerró sola o se perdió la GPU, la siguiente carga usa `ahorro=1` (mitad de malla y menos resolución) y luego `ahorro=2` (sin malla). Se reinicia al cambiar la calidad en el menú. En segundo plano se suelta lo que no se ve.
 

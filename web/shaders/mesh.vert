@@ -189,15 +189,15 @@ void main() {
     vec4 _e59 = _group_0_binding_0_vs.uy;
     float y_1 = ((dot(d_6, _e50.xyz) / dot(_e55.xyz, _e59.xyz)) + (j_1.y * z));
     float _e70 = _group_0_binding_20_vs.o.w;
-    o_1.pos = vec4(x, (y_1 * _e70), 2.0, z);
+    o_1.pos = vec4(x, (y_1 * sign(_e70)), 2.0, z);
     o_1.d = d_6;
     o_1.uv = uv;
     o_1.n = n.xyz;
-    MOut _e78 = o_1;
-    gl_Position = _e78.pos;
-    _vs2fs_location0 = _e78.d;
-    _vs2fs_location1 = _e78.uv;
-    _vs2fs_location2 = _e78.n;
+    MOut _e79 = o_1;
+    gl_Position = _e79.pos;
+    _vs2fs_location0 = _e79.d;
+    _vs2fs_location1 = _e79.uv;
+    _vs2fs_location2 = _e79.n;
     return;
 }
 

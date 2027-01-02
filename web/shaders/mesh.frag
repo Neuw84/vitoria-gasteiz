@@ -45,6 +45,8 @@ struct GOut {
 };
 const vec2 REG_MIN = vec2(-20096.0, -22864.0);
 
+layout(std140) uniform Tile_block_0Fragment { Tile _group_0_binding_20_fs; };
+
 uniform highp sampler2D _group_0_binding_21_fs;
 
 smooth in vec3 _vs2fs_location0;
@@ -95,7 +97,8 @@ float remap(float v_1, float a_1, float b_1) {
 void main() {
     MOut v = MOut(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2);
     vec4 _e5 = texture(_group_0_binding_21_fs, vec2(v.uv), -0.4);
-    GOut _tmp_return = GOut(vec4(_e5.xyz, 1.0), vec4(normalize((v.n + vec3(0.0, 1e-5, 0.0))), length(v.d)));
+    float _e10 = _group_0_binding_20_fs.o.w;
+    GOut _tmp_return = GOut(vec4(_e5.xyz, (1.5 - (0.5 * abs(_e10)))), vec4(normalize((v.n + vec3(0.0, 1e-5, 0.0))), length(v.d)));
     _fs2p_location0 = _tmp_return.alb;
     _fs2p_location1 = _tmp_return.geo;
     return;

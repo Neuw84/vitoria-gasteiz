@@ -39,7 +39,7 @@ struct Uniforms {
 @group(0) @binding(13) var tRoof: texture_2d<f32>;       // altura de cubierta en metros
 @group(0) @binding(14) var tPix: texture_2d<f32>;        // malla 3D rasterizada: foto
 @group(0) @binding(15) var tGeo: texture_2d<f32>;        // normal y distancia (0 = sin malla)
-@group(0) @binding(16) var tMask: texture_2d<f32>;       // celdas de 32 m cubiertas por la malla
+@group(0) @binding(16) var tMask: texture_2d<f32>;       // celdas de 32 m cubiertas por las mallas (1 = urbana, 0,5 = solo la de 2025)
 @group(0) @binding(17) var tShadow: texture_2d<f32>;     // sombra de las nubes (ver shadowBox)
 
 const CITY_HALF = 4096.0;

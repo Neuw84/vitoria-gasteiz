@@ -175,7 +175,7 @@ function draw(ts) {
   UC.set(U); UC[40 + 4] = cw; UC[41 + 4] = ch; UC[3] = 2 * v.ty / ch;
   UC[63] = prevView ? (moving ? .14 : n === 0 ? .4 : 1 / (n + 1.5)) : 1;
   UD.set([S.mode, L.exposure, 0, T.hours, R.canvas.width, R.canvas.height, moving ? 1 : 0, 0]);
-  R.frame({ u: U, uc: UC, ud: UD, i: idx, w, h, cw, ch, shadow, tiles: mesh.list.map((k) => ({ tile: k.tile, o: k.o.map((c, i) => c - v.p[i]) })).sort((a, b) => Math.hypot(...a.o) - Math.hypot(...b.o)) });   // de cerca a lejos: la GPU descarta pronto lo tapado
+  R.frame({ u: U, uc: UC, ud: UD, i: idx, w, h, cw, ch, shadow, tiles: mesh.list.map((k) => ({ tile: k.tile, kind: k.m ? 2 : 1, o: k.o.map((c, i) => c - v.p[i]) })).sort((a, b) => Math.hypot(...a.o) - Math.hypot(...b.o)) });   // de cerca a lejos: la GPU descarta pronto lo tapado
   if (R.ms) cost = lerp(cost || R.ms / (w * h), R.ms / (w * h) * (moving ? 1 : .8), .15);
   idx ^= 1; frameNo++; n++; prevView = v; dirty = false;
   overlay(ts);
@@ -451,6 +451,7 @@ try {
   const big = hi && (R.maxTex ?? 8192) >= 8192; ortho.fixed = big || !touch; ortho.mini = !ortho.fixed && mesh.on;
   const data = await loadAll(big, ortho.mini, (p) => { $('#bar').value = p; if (p > .9) $('#loadMsg').textContent = 'Construyendo la pirámide de alturas…'; });
   await R.upload(data); R.data = { sdfN: data.sdfN };
+  mesh.mask = data.mask;
   W = new World(data);   // se queda solo con lo que consulta la CPU
   for (const k in data) data[k] = null;
   cam = new Camera(W, start, calm);

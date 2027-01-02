@@ -139,10 +139,10 @@ export function picture(name, onBytes = () => {}) {
   return async () => createImageBitmap(await blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
 }
 
-/** Máscara de la malla 3D (tools/mesh.py): 512×512 celdas de 32 m. */
+/** Máscara de las mallas 3D (tools/mesh.py): celdas de 32 m sobre toda la región; 255 = malla urbana, 128 = solo la de 2025. */
 async function coverage() {
-  const im = await createImageBitmap(await (await fetch(url('malla.png'))).blob()), c = new OffscreenCanvas(512, 512).getContext('2d');
-  c.drawImage(im, 0, 0); const p = c.getImageData(0, 0, 512, 512).data, o = new Uint8Array(512 * 512);
+  const im = await createImageBitmap(await (await fetch(url('malla.png'))).blob()), c = new OffscreenCanvas(1280, 1280).getContext('2d');
+  c.drawImage(im, 0, 0); const p = c.getImageData(0, 0, 1280, 1280).data, o = new Uint8Array(1280 * 1280);
   for (let i = 0; i < o.length; i++) o[i] = p[4 * i];
   return o;
 }

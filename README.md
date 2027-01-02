@@ -6,7 +6,7 @@ Mapa 3D abierto de Vitoria-Gasteiz, del Gorbeia a Treviño, en el navegador del 
 
 - **Sombras reales** de edificios, árboles y montes a cualquier hora y fecha, con la trayectoria del sol dibujada en 3D.
 - **Horas de sol** acumuladas en un día sobre toda la ciudad, o de un punto concreto al tocarlo.
-- **Edificios 3D con fotos reales** de 2026, de geoEuskadi. Se descargan según te mueves (decenas de MB) y se pueden apagar en el menú; con datos móviles, si el navegador lo indica, empiezan apagados.
+- **Malla 3D con fotos reales**, de geoEuskadi: la urbana de Vitoria de 2026 (unos 4 cm por píxel) y, en el resto del mapa, la de toda Euskadi de 2025 (unos 17 cm). Se descargan según te mueves (decenas de MB) y se pueden apagar en el menú; con datos móviles, si el navegador lo indica, empiezan apagados.
 - **Cielo según la predicción**: las nubes volumétricas siguen la predicción de Euskalmet para Vitoria y, hora a hora, la de Open-Meteo.
 - **Año de construcción** de los edificios según el Catastro.
 
@@ -24,7 +24,7 @@ Para publicarlo en GitHub Pages, lleva el código a `main` y elige *Settings →
 
 ## Límites
 
-Las fotos de los edificios cubren 57 km²; fuera de ahí, y en los municipios cercanos, las fachadas son procedurales. Las sombras se calculan con el LiDAR, así que pueden desviarse alrededor de un metro de la malla. Las horas de sol suponen cielo despejado. El LiDAR es anterior a algunos edificios recientes; ahí se usa la altura del Catastro.
+La malla urbana cubre 57 km²; en el resto del mapa se usa la de 2025, con menos detalle y sin corregir las sombras del día del vuelo. Si el servicio falla se ve el modelo LiDAR, con fachadas procedurales. Las sombras se calculan con el LiDAR, así que pueden desviarse alrededor de un metro de la malla. Las horas de sol suponen cielo despejado. El LiDAR es anterior a algunos edificios recientes; ahí se usa la altura del Catastro.
 
 ## Licencias
 
