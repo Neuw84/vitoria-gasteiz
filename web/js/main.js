@@ -16,6 +16,7 @@ const touch = matchMedia('(pointer: coarse)').matches;
 // Si la pestaña se cierra sola (falta de memoria) no llega `pagehide` y la marca se queda puesta: la próxima carga pide menos.
 const mem = { get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v === null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch {} } };
 let saver = Math.min(2, +(mem.get('ahorro') ?? 0) + (mem.get('abierto') ? 1 : 0));   // 0 normal, 1 mitad de memoria, 2 sin malla 3D
+if (saver > 1 && !mem.get('abierto') && !mem.get('indulto')) { saver = 1; mem.set('indulto', 1); }   // tras una sesión que acabó bien, la malla tiene otra oportunidad (una sola)
 if (q.has('ahorro')) saver = +q.get('ahorro');
 mem.set('ahorro', saver); mem.set('abierto', 1);
 addEventListener('pagehide', () => mem.set('abierto', null));
@@ -425,7 +426,10 @@ function bindUI() {
   $('#modes').onclick = (e) => { if (e.target.dataset.mode) setMode(+e.target.dataset.mode); };
   $('#path').checked = S.path; $('#path').onchange = (e) => { S.path = e.target.checked; dirty = true; };
   $('#mesh').checked = mesh.on; $('#mesh').disabled = !!R.noMesh;
-  $('#mesh').onchange = (e) => { if (e.target.checked && saver > 1) mem.set('ahorro', saver = 1); mesh.on = e.target.checked; try { localStorage.setItem('malla', mesh.on ? 1 : 0); } catch {} dirty = true; };
+  $('#mesh').onchange = (e) => { if (e.target.checked && saver > 1) mem.set('ahorro', saver = 1); mesh.on = e.target.checked; try { localStorage.setItem('malla', mesh.on ? 1 : 0); } catch {} dirty = true; note(); };
+  // que la malla esté apagada no puede pasar inadvertido: se dice por qué y se ofrece encenderla
+  $('#note').onclick = () => { if (mesh.failed) mesh.retry(); else { $('#mesh').checked = true; $('#mesh').onchange({ target: $('#mesh') }); } dirty = true; note(); };
+  note(); setInterval(note, 2000);
   $('#names').onchange = (e) => { S.names = e.target.checked; dirty = true; };
   $('#cover').oninput = (e) => { manual = true; say('Cielo manual'); S.cover = e.target.value / 100; syncSky(); };
   $('#fog').oninput = (e) => { manual = true; say('Cielo manual'); S.fog = e.target.value / 100; syncSky(); };
@@ -447,6 +451,10 @@ function resize() {
   const o = $('#over'); o.width = Math.round(innerWidth * k); o.height = Math.round(innerHeight * k); over2.setTransform(k, 0, 0, k, 0, 0);
   prevView = null; dirty = true; drawCurve();
 }
+function note() {
+  const why = R.noMesh ? '' : mesh.failed ? 'Fotos 3D no disponibles: geoEuskadi no responde. Reintentar' : mesh.on ? '' : saver > 1 ? 'Fotos 3D apagadas por falta de memoria. Activar' : 'Fotos 3D apagadas. Activar';
+  if ($('#note').textContent !== why) { $('#note').textContent = why; $('#note').hidden = !why; }
+}
 const localQ = () => { try { return localStorage.getItem('calidad') ?? 'auto'; } catch { return 'auto'; } };
 function restart() { if (!restart.on) { restart.on = true; mem.set('ahorro', Math.min(2, saver + 1)); mem.set('abierto', null); $('#loadMsg').textContent = 'La GPU se ha reiniciado. Recargando…'; $('#load').classList.remove('done'); setTimeout(() => location.reload(), 800); } }
 
@@ -455,9 +463,9 @@ try {
   if (!('DecompressionStream' in window)) throw new Error('Actualiza el navegador: hace falta una versión de 2023 o posterior.');
   R = await createRenderer(view$, q.get('gpu'));
   const ql = q.get('q') ?? localQ(), hi = !saver && ql === 'hd' || (ql === 'auto' && !saver && !touch && (navigator.deviceMemory ?? 8) >= 8);
-  const net = navigator.connection, saved = (() => { try { return localStorage.getItem('malla'); } catch { return null; } })();
+  const saved = (() => { try { return localStorage.getItem('malla'); } catch { return null; } })();
   mesh = new Mesh(R, touch, +(q.get('mb') ?? meshMB));
-  mesh.on = !R.noMesh && saver < 2 && (q.get('malla') ?? saved ?? (net?.saveData || net?.type === 'cellular' ? '0' : '1')) !== '0';   // no gasta datos móviles sin pedirlo
+  mesh.on = !R.noMesh && saver < 2 && (q.get('malla') ?? saved ?? '1') !== '0';   // también con datos móviles o ahorro de datos: sin ella el mapa no se reconoce
   const big = hi && (R.maxTex ?? 8192) >= 8192; ortho.fixed = big || !touch; ortho.mini = !ortho.fixed && mesh.on;
   const data = await loadAll(big, ortho.mini, (p) => { $('#bar').value = p; if (p > .9) $('#loadMsg').textContent = 'Construyendo la pirámide de alturas…'; });
   await R.upload(data); R.data = { sdfN: data.sdfN };
