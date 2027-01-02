@@ -324,6 +324,7 @@ struct FOut { @location(0) col: vec4f, @location(1) dist: f32 }
   let geo = textureLoad(tGeo, vec2i(fc.xy), 0);
   var h = Hit(geo.w, geo.w, true);
   var mesh = geo.w > 0.0 && meshSpan(ro.xz, ro.xz + rd.xz * geo.w);   // caso habitual: la malla basta y el rayo principal sobra
+  dith = rnd(px, 6.0).x;
   if (!mesh) {
     bare = true;
     h = march(ro, rd, 0.5, select(FAR, geo.w, geo.w > 0.0), u.cam.w, 0.9, 220);
@@ -346,6 +347,7 @@ struct FOut { @location(0) col: vec4f, @location(1) dist: f32 }
     let foot = h.t * u.cam.w;
     var s: Surf;
     var o: vec3f;
+    var leaf = false;
     var town = false;   // malla de 2025 donde el LiDAR no trae edificios
     if (mesh) {
       bare = false;
@@ -353,17 +355,37 @@ struct FOut { @location(0) col: vec4f, @location(1) dist: f32 }
       s = meshSurface(p, rd, foot, geo.xyz, pix.xyz);
       o = freeOrigin(p, s.n) + s.n * (foot * 0.5 + h.t * 0.0004);
       town = pix.w < 0.75 && !inCity(p.xz);
-      if (pix.w > 0.19 && pix.w < 0.4) {   // hojas de un árbol 3D: toman el tono de su copa en la ortofoto, si ahí hay vegetación
-        let c = ortho(p.xz, 3.0) * vec3f(1.35, 1.22, 0.92);   // hacia el tono de las fotos de la malla, más claras y amarillas que la ortofoto
+      leaf = pix.w > 0.19 && pix.w < 0.4;
+      if (leaf) {   // hojas de un árbol 3D: toman el tono de su copa en la ortofoto, si ahí hay vegetación
+        let c = ortho(p.xz, 3.0) * vec3f(1.24, 1.20, 0.80);   // hacia el tono de las fotos de la malla, más claras y amarillas que la ortofoto
         let hi = max(c.x, max(c.y, c.z));
-        let k = 0.7 * smoothstep(0.12, 0.3, (hi - min(c.x, min(c.y, c.z))) / max(hi, 0.02)) * step(c.z, c.y);
-        s.alb = mix(s.alb, c * clamp(dot(s.alb, vec3f(0.3, 0.6, 0.1)) / 0.06, 0.45, 1.5), k);   // 0,06: luminancia media de una hoja en el atlas
+        let k = 0.6 * smoothstep(0.12, 0.3, (hi - min(c.x, min(c.y, c.z))) / max(hi, 0.02)) * step(c.z, c.y);
+        s.alb = mix(s.alb, c * clamp(dot(s.alb, vec3f(0.3, 0.6, 0.1)) / 0.06, 0.45, 1.3), k);   // 0,06: luminancia media de una hoja en el atlas
       }
       if (mode < 0.5 && pix.w > 0.4) { s.alb = unshade(s.alb, o, s.n, rnd(px, 4.0), select(flightSun(p.xz), FLIGHT, pix.w > 0.75), town); }
     } else {
       s = surface(p, rd, foot / max(-rd.y, 0.25) * 0.7, h.t - h.a);
       bare = false;
       o = ro + rd * h.a + s.n * (select(1.6, 0.06, inCity(p.xz)) + foot * 0.5 + h.t * 0.0004);
+    }
+    // Bajo las copas: el campo de alturas las trata como columnas macizas. La luz se busca desde lo alto de la copa y se
+    // atenúa con lo que hay encima: al suelo llegan manchas de sol; a las hojas, según su profundidad.
+    var thruSun = 1.0;
+    var thruSky = 1.0;
+    if (u.tr.w > 0.0 && inCity(p.xz)) {
+      let top = height(o.xz);
+      if (top > o.y && sdf(o.xz) <= 0.0 && inCrown(o.xz)) {
+        let deep = top - o.y;
+        if (leaf) {
+          thruSun = exp(-deep * 0.45);
+          thruSky = 0.25 + 0.75 * exp(-deep * 0.30);
+        } else {
+          let q = p.xz + u.sun.xz / max(u.sun.y, 0.25) * min(deep, 8.0);
+          thruSun = 0.06 + 0.8 * smoothstep(0.60, 0.80, 0.55 * vnoise(q * 1.3) + 0.45 * vnoise(q * 3.1 + 7.0));
+          thruSky = 0.38;
+        }
+        o = vec3f(o.x, top + 0.1, o.z);
+      }
     }
     let r1 = rnd(px, 2.0);
     let r2 = rnd(px, 3.0);
@@ -382,9 +404,10 @@ struct FOut { @location(0) col: vec4f, @location(1) dist: f32 }
       if (u.sun.w > 0.0) {
         let rr = 0.0047 * sqrt(r1.x);
         let sd = normalize(u.sun.xyz + basis(u.sun.xyz, vec3f(rr * cos(2.0 * PI * r1.y), rr * sin(2.0 * PI * r1.y), 0.0)));
-        let nl = dot(s.n, sd);
+        var nl = dot(s.n, sd);
+        if (leaf) { nl = (nl + 0.35) / 1.35; }   // la hoja deja pasar parte de la luz
         if (nl > 0.0) {
-          direct = u.sunc.xyz * u.sun.w * 3.6 * nl * cloudShadow(p);
+          direct = u.sunc.xyz * u.sun.w * 3.6 * nl * thruSun * cloudShadow(p);
           if (direct.x > 0.002) { direct *= visible(o, sd, 16000.0, 110); }
           if (direct.x > 0.002 && town) { direct *= meshVisible(o, sd, r2.y); }
         }
@@ -403,6 +426,7 @@ struct FOut { @location(0) col: vec4f, @location(1) dist: f32 }
       }
       ind = min(ind, u.amb.xyz * 3.5 + 0.02 + u.cl3.xyz);      // sin luciérnagas del halo solar
       ind = mix(ind, vec3f(dot(ind, vec3f(0.3, 0.5, 0.2))), 0.42);   // la dispersión múltiple blanquea el cielo
+      ind *= thruSky;
       col = s.alb * (direct + ind) + s.emi;
       if (s.water > 0.01) {
         let m = vec3f(vnoise(p.xz * 0.45 + 3.0) - 0.5, 0.0, vnoise(p.zx * 0.45 + 9.0) - 0.5) * 0.05 * clamp(2.0 - foot, 0.1, 1.0);

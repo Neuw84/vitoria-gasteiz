@@ -62,9 +62,19 @@ bool inCity(vec2 p_1) {
     return (max(abs(p_1.x), abs(p_1.y)) < 4096.0);
 }
 
-vec2 hash2_(vec2 p_9) {
+float treeMix(vec2 p_4) {
+    float _e4 = _group_0_binding_0_vs.tr.w;
+    float _e10 = _group_0_binding_0_vs.tr.w;
+    float _e15 = _group_0_binding_0_vs.cam.x;
+    float _e20 = _group_0_binding_0_vs.cam.y;
+    float _e24 = _group_0_binding_0_vs.tr.z;
+    float _e30 = _group_0_binding_0_vs.cam.z;
+    return (1.0 - smoothstep((_e4 * 0.7), _e10, length(vec3((p_4.x - _e15), (_e20 - _e24), (p_4.y - _e30)))));
+}
+
+vec2 hash2_(vec2 p_11) {
     vec3 q_1 = vec3(0.0);
-    q_1 = fract((vec3(p_9.xyx) * vec3(0.1031, 0.103, 0.0973)));
+    q_1 = fract((vec3(p_11.xyx) * vec3(0.1031, 0.103, 0.0973)));
     vec3 _e10 = q_1;
     vec3 _e11 = q_1;
     vec3 _e12 = q_1;
@@ -88,9 +98,9 @@ vec3 basis(vec3 n_1, vec3 d_1) {
     return (((d_1.x * vec3((1.0 + (((s_1 * n_1.x) * n_1.x) * a_2)), (s_1 * b_2), (-(s_1) * n_1.x))) + (d_1.y * vec3(b_2, (s_1 + ((n_1.y * n_1.y) * a_2)), -(n_1.y)))) + (d_1.z * n_1));
 }
 
-float vnoise(vec2 p_10) {
-    vec2 i_3 = floor(p_10);
-    vec2 f = fract(p_10);
+float vnoise(vec2 p_12) {
+    vec2 i_3 = floor(p_12);
+    vec2 f = fract(p_12);
     vec2 w = ((f * f) * (vec2(3.0) - (2.0 * f)));
     vec2 _e10 = hash2_(i_3);
     vec2 _e16 = hash2_((i_3 + vec2(1.0, 0.0)));
@@ -142,7 +152,7 @@ vec3 skyUnder(vec3 d_3) {
 
 vec3 skyView(vec3 d_4) {
     vec3 c_1 = vec3(0.0);
-    bool local_11 = false;
+    bool local_14 = false;
     vec3 _e1 = skyUnder(d_4);
     c_1 = _e1;
     vec4 _e5 = _group_0_binding_0_vs.sun;
@@ -153,11 +163,11 @@ vec3 skyView(vec3 d_4) {
     c_1 = (_e8 + ((_e11.xyz * _e16) * ((smoothstep(0.99995, 0.99998, mu_1) * 60.0) + (0.5 * pow(max(mu_1, 0.0), 900.0)))));
     float _e35 = _group_0_binding_0_vs.fw.w;
     if ((_e35 > 0.3)) {
-        local_11 = (d_4.y > 0.0);
+        local_14 = (d_4.y > 0.0);
     } else {
-        local_11 = false;
+        local_14 = false;
     }
-    bool _e44 = local_11;
+    bool _e44 = local_14;
     if (_e44) {
         vec2 g = ((d_4.xz / vec2((d_4.y + 0.35))) * 190.0);
         vec2 _e54 = hash2_(floor(g));
