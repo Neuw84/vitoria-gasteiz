@@ -140,53 +140,53 @@ float treeMix(vec2 p_3) {
 }
 
 bool inCrown(vec2 p_4) {
-    bool local_14 = false;
-    bool local_15 = false;
-    bool local_16 = false;
-    bool local_17 = false;
+    bool local_19 = false;
+    bool local_20 = false;
+    bool local_21 = false;
+    bool local_22 = false;
     vec4 _e3 = _group_0_binding_0_fs.tr;
     vec2 uv_1 = ((p_4 - _e3.xy) / vec2(256.0));
     float _e12 = _group_0_binding_0_fs.tr.w;
     if ((_e12 > 0.0)) {
-        local_14 = (min(uv_1.x, uv_1.y) > 0.0);
+        local_19 = (min(uv_1.x, uv_1.y) > 0.0);
     } else {
-        local_14 = false;
+        local_19 = false;
     }
-    bool _e23 = local_14;
+    bool _e23 = local_19;
     if (_e23) {
-        local_15 = (max(uv_1.x, uv_1.y) < 1.0);
+        local_20 = (max(uv_1.x, uv_1.y) < 1.0);
     } else {
-        local_15 = false;
+        local_20 = false;
     }
-    bool _e32 = local_15;
+    bool _e32 = local_20;
     if (_e32) {
         vec4 _e38 = textureLod(_group_0_binding_18_fs, vec2(uv_1), 0.0);
-        local_16 = (_e38.x > 0.5);
+        local_21 = (_e38.x > 0.5);
     } else {
-        local_16 = false;
+        local_21 = false;
     }
-    bool _e43 = local_16;
+    bool _e43 = local_21;
     if (_e43) {
         float _e46 = treeMix(p_4);
         float _e48 = dith;
-        local_17 = (_e46 > _e48);
+        local_22 = (_e46 > _e48);
     } else {
-        local_17 = false;
+        local_22 = false;
     }
-    bool _e51 = local_17;
+    bool _e51 = local_22;
     return _e51;
 }
 
 bool crown(vec2 p_5) {
-    bool local_18 = false;
+    bool local_23 = false;
     bool _e2 = bare;
     if (_e2) {
         bool _e5 = inCrown(p_5);
-        local_18 = _e5;
+        local_23 = _e5;
     } else {
-        local_18 = false;
+        local_23 = false;
     }
-    bool _e7 = local_18;
+    bool _e7 = local_23;
     return _e7;
 }
 
@@ -221,11 +221,11 @@ Hit march(vec3 ro, vec3 rd0_, float t0_, float tmax0_, float lod, float near, in
     float t = 0.0;
     float tmax = 0.0;
     int lvl = 0;
-    int i_1 = 0;
+    int i_2 = 0;
     float te = 0.0;
-    bool local_19 = false;
-    bool local_20 = false;
-    bool local_21 = false;
+    bool local_24 = false;
+    bool local_25 = false;
+    bool local_26 = false;
     float a = 0.0;
     float k = 0.0;
     float b = 0.0;
@@ -273,11 +273,11 @@ Hit march(vec3 ro, vec3 rd0_, float t0_, float tmax0_, float lod, float near, in
     bool loop_init = true;
     while(true) {
         if (!loop_init) {
-            int _e321 = i_1;
-            i_1 = (_e321 + 1);
+            int _e321 = i_2;
+            i_2 = (_e321 + 1);
         }
         loop_init = false;
-        int _e113 = i_1;
+        int _e113 = i_2;
         if ((_e113 < iters)) {
         } else {
             break;
@@ -301,18 +301,18 @@ Hit march(vec3 ro, vec3 rd0_, float t0_, float tmax0_, float lod, float near, in
             float _e158 = t;
             te = max(min(e.x, e.y), _e158);
             if (!(_e131)) {
-                local_19 = cityHit;
+                local_24 = cityHit;
             } else {
-                local_19 = false;
+                local_24 = false;
             }
-            bool _e165 = local_19;
+            bool _e165 = local_24;
             if (_e165) {
                 float _e168 = t;
-                local_20 = (_e168 < cityIn);
+                local_25 = (_e168 < cityIn);
             } else {
-                local_20 = false;
+                local_25 = false;
             }
-            bool _e171 = local_20;
+            bool _e171 = local_25;
             if (_e171) {
                 float _e172 = te;
                 te = min(_e172, cityIn);
@@ -338,11 +338,11 @@ Hit march(vec3 ro, vec3 rd0_, float t0_, float tmax0_, float lod, float near, in
             }
             float _e217 = rd.y;
             if ((_e217 < 0.0)) {
-                local_21 = (y0_ > hm);
+                local_26 = (y0_ > hm);
             } else {
-                local_21 = false;
+                local_26 = false;
             }
-            bool _e224 = local_21;
+            bool _e224 = local_26;
             if (_e224) {
                 float _e225 = t;
                 float _e229 = rd.y;
@@ -467,13 +467,13 @@ vec3 basis(vec3 n_1, vec3 d_2) {
 }
 
 float vnoise(vec2 p_11) {
-    vec2 i_6 = floor(p_11);
+    vec2 i_7 = floor(p_11);
     vec2 f_1 = fract(p_11);
     vec2 w_1 = ((f_1 * f_1) * (vec2(3.0) - (2.0 * f_1)));
-    vec2 _e10 = hash2_(i_6);
-    vec2 _e16 = hash2_((i_6 + vec2(1.0, 0.0)));
-    vec2 _e24 = hash2_((i_6 + vec2(0.0, 1.0)));
-    vec2 _e30 = hash2_((i_6 + vec2(1.0, 1.0)));
+    vec2 _e10 = hash2_(i_7);
+    vec2 _e16 = hash2_((i_7 + vec2(1.0, 0.0)));
+    vec2 _e24 = hash2_((i_7 + vec2(0.0, 1.0)));
+    vec2 _e30 = hash2_((i_7 + vec2(1.0, 1.0)));
     return mix(mix(_e10.x, _e16.x, w_1.x), mix(_e24.x, _e30.x, w_1.x), w_1.y);
 }
 
@@ -520,7 +520,7 @@ vec3 skyUnder(vec3 d_4) {
 
 vec3 skyView(vec3 d_5) {
     vec3 c_1 = vec3(0.0);
-    bool local_22 = false;
+    bool local_27 = false;
     vec3 _e1 = skyUnder(d_5);
     c_1 = _e1;
     vec4 _e5 = _group_0_binding_0_fs.sun;
@@ -531,11 +531,11 @@ vec3 skyView(vec3 d_5) {
     c_1 = (_e8 + ((_e11.xyz * _e16) * ((smoothstep(0.99995, 0.99998, mu_1) * 60.0) + (0.5 * pow(max(mu_1, 0.0), 900.0)))));
     float _e35 = _group_0_binding_0_fs.fw.w;
     if ((_e35 > 0.3)) {
-        local_22 = (d_5.y > 0.0);
+        local_27 = (d_5.y > 0.0);
     } else {
-        local_22 = false;
+        local_27 = false;
     }
-    bool _e44 = local_22;
+    bool _e44 = local_27;
     if (_e44) {
         vec2 g = ((d_5.xz / vec2((d_5.y + 0.35))) * 190.0);
         vec2 _e54 = hash2_(floor(g));
@@ -553,25 +553,25 @@ float remap(float v_1, float a_1, float b_1) {
 }
 
 float cloudDensity(vec3 p_12, bool fine) {
-    bool local_23 = false;
-    bool local_24 = false;
+    bool local_28 = false;
+    bool local_29 = false;
     float d_6 = 0.0;
     float _e6 = _group_0_binding_0_fs.cl.y;
     float _e11 = _group_0_binding_0_fs.cl.z;
     float h_2 = ((p_12.y - _e6) / _e11);
     if (!((h_2 <= 0.0))) {
-        local_23 = (h_2 >= 1.0);
+        local_28 = (h_2 >= 1.0);
     } else {
-        local_23 = true;
+        local_28 = true;
     }
-    bool _e21 = local_23;
+    bool _e21 = local_28;
     if (!(_e21)) {
         float _e28 = _group_0_binding_0_fs.cl.x;
-        local_24 = (_e28 < 0.01);
+        local_29 = (_e28 < 0.01);
     } else {
-        local_24 = true;
+        local_29 = true;
     }
-    bool _e32 = local_24;
+    bool _e32 = local_29;
     if (_e32) {
         return 0.0;
     }
@@ -611,7 +611,7 @@ float cloudDensity(vec3 p_12, bool fine) {
 
 float cloudRay(vec3 p_13, vec3 d_7) {
     float s_1 = 0.0;
-    float i_2 = 0.12;
+    float i_3 = 0.12;
     float _e5 = _group_0_binding_0_fs.cl.y;
     float t0_1 = (max((_e5 - p_13.y), 0.0) / d_7.y);
     float _e15 = _group_0_binding_0_fs.cl.z;
@@ -619,18 +619,18 @@ float cloudRay(vec3 p_13, vec3 d_7) {
     bool loop_init_3 = true;
     while(true) {
         if (!loop_init_3) {
-            float _e34 = i_2;
-            i_2 = (_e34 + 0.19);
+            float _e34 = i_3;
+            i_3 = (_e34 + 0.19);
         }
         loop_init_3 = false;
-        float _e22 = i_2;
+        float _e22 = i_3;
         if ((_e22 < 0.9)) {
         } else {
             break;
         }
         {
             float _e25 = s_1;
-            float _e26 = i_2;
+            float _e26 = i_3;
             float _e32 = cloudDensity((p_13 + (d_7 * (t0_1 + (seg * _e26)))), false);
             s_1 = (_e25 + _e32);
         }
@@ -650,27 +650,27 @@ vec3 shadowBox() {
 }
 
 float cloudShadow(vec3 p_14) {
-    bool local_25 = false;
-    bool local_26 = false;
+    bool local_30 = false;
+    bool local_31 = false;
     float _e4 = _group_0_binding_0_fs.cl.x;
     if (!((_e4 < 0.01))) {
         float _e13 = _group_0_binding_0_fs.sun.y;
-        local_25 = (_e13 < 0.01);
+        local_30 = (_e13 < 0.01);
     } else {
-        local_25 = true;
+        local_30 = true;
     }
-    bool _e17 = local_25;
+    bool _e17 = local_30;
     if (_e17) {
         return 1.0;
     }
     float _e22 = _group_0_binding_0_fs.res.w;
     if ((_e22 > 0.5)) {
         float _e31 = _group_0_binding_0_fs.cl.y;
-        local_26 = (p_14.y < _e31);
+        local_31 = (p_14.y < _e31);
     } else {
-        local_26 = false;
+        local_31 = false;
     }
-    bool _e34 = local_26;
+    bool _e34 = local_31;
     if (_e34) {
         vec3 _e35 = shadowBox();
         vec4 _e39 = _group_0_binding_0_fs.sun;
@@ -742,8 +742,8 @@ vec4 attr(vec2 p_17) {
 Surf facade(Surf s0_, vec3 p_18, vec4 at, vec2 nn, float h_1, float roofH, float foot_1, vec3 rd_1) {
     Surf s_2 = Surf(vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0);
     vec3 wall = vec3(0.0);
-    bool local_27 = false;
-    bool local_28 = false;
+    bool local_32 = false;
+    bool local_33 = false;
     float top = 0.0;
     float bot = 0.0;
     vec3 c_2 = vec3(0.0);
@@ -765,20 +765,20 @@ Surf facade(Surf s0_, vec3 p_18, vec4 at, vec2 nn, float h_1, float roofH, float
         wall = mix(mix(vec3(0.62, 0.47, 0.28), vec3(0.58, 0.36, 0.26), _e21.y), vec3(0.62, 0.57, 0.46), _e21.x);
     } else {
         if ((year < 1990.0)) {
-            local_27 = (_e21.x > 0.4);
+            local_32 = (_e21.x > 0.4);
         } else {
-            local_27 = false;
+            local_32 = false;
         }
-        bool _e94 = local_27;
+        bool _e94 = local_32;
         if (_e94) {
             wall = mix(vec3(0.36, 0.17, 0.11), vec3(0.5, 0.31, 0.2), _e21.y);
         } else {
             if ((year > 1994.0)) {
-                local_28 = (_e21.x > 0.45);
+                local_33 = (_e21.x > 0.45);
             } else {
-                local_28 = false;
+                local_33 = false;
             }
-            bool _e113 = local_28;
+            bool _e113 = local_33;
             if (_e113) {
                 wall = mix(vec3(0.62, 0.62, 0.6), vec3(0.28, 0.27, 0.26), (_e21.y * _e21.y));
             }
@@ -869,10 +869,10 @@ vec3 lamps(vec3 p_19, vec3 alb, float foot_2) {
 
 Surf surface(vec3 p_20, vec3 rd_2, float foot_3, float back) {
     Surf s_3 = Surf(vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0);
-    bool local_29 = false;
-    bool local_30 = false;
+    bool local_34 = false;
+    bool local_35 = false;
     vec2 nn_1 = vec2(0.0);
-    bool local_31 = false;
+    bool local_36 = false;
     vec2 nn_2 = vec2(0.0);
     float gx = 0.0;
     float gz = 0.0;
@@ -889,20 +889,20 @@ Surf surface(vec3 p_20, vec3 rd_2, float foot_3, float back) {
         float _e24 = ground(p_20.xz);
         vec2 _e26 = objAt(p_20.xz);
         if ((_e22 > -0.02)) {
-            local_29 = (_e26.x > 0.5);
+            local_34 = (_e26.x > 0.5);
         } else {
-            local_29 = false;
+            local_34 = false;
         }
-        bool _e35 = local_29;
+        bool _e35 = local_34;
         if (_e35) {
             s_3.build = 1.0;
             float depth = ((_e24 + _e26.x) - p_20.y);
             if ((depth > (0.25 + (back * 0.6)))) {
-                local_30 = (_e22 < (0.9 + back));
+                local_35 = (_e22 < (0.9 + back));
             } else {
-                local_30 = false;
+                local_35 = false;
             }
-            bool _e53 = local_30;
+            bool _e53 = local_35;
             if (_e53) {
                 vec2 _e55 = sdfGrad(p_20.xz);
                 vec4 _e60 = attr((p_20.xz - (_e55 * 0.25)));
@@ -910,11 +910,11 @@ Surf surface(vec3 p_20, vec3 rd_2, float foot_3, float back) {
                 nn_1 = vec2(-(sin(a_6)), cos(a_6));
                 if (!((_e60.x < 0.5))) {
                     vec2 _e79 = nn_1;
-                    local_31 = (abs(dot(_e79, _e55)) < (0.55 * length(_e55)));
+                    local_36 = (abs(dot(_e79, _e55)) < (0.55 * length(_e55)));
                 } else {
-                    local_31 = true;
+                    local_36 = true;
                 }
-                bool _e87 = local_31;
+                bool _e87 = local_36;
                 if (_e87) {
                     float _e89 = nn_1.y;
                     float _e91 = nn_1.x;
@@ -1045,41 +1045,41 @@ Surf surface(vec3 p_20, vec3 rd_2, float foot_3, float back) {
 }
 
 bool inMesh(vec2 p_21) {
-    bool local_32 = false;
-    bool local_33 = false;
+    bool local_37 = false;
+    bool local_38 = false;
     ivec2 c_8 = ivec2(floor(((p_21 - REG_MIN) / vec2(32.0))));
     if ((min(c_8.x, c_8.y) >= 0)) {
-        local_32 = (max(c_8.x, c_8.y) < 1280);
+        local_37 = (max(c_8.x, c_8.y) < 1280);
     } else {
-        local_32 = false;
+        local_37 = false;
     }
-    bool _e21 = local_32;
+    bool _e21 = local_37;
     if (_e21) {
         vec4 _e26 = texelFetch(_group_0_binding_16_fs, c_8, 0);
-        local_33 = (_e26.x > 0.002);
+        local_38 = (_e26.x > 0.002);
     } else {
-        local_33 = false;
+        local_38 = false;
     }
-    bool _e31 = local_33;
+    bool _e31 = local_38;
     return _e31;
 }
 
 bool meshSpan(vec2 a_2, vec2 b_2) {
-    float i_3 = 0.0;
+    float i_4 = 0.0;
     bool loop_init_4 = true;
     while(true) {
         if (!loop_init_4) {
-            float _e14 = i_3;
-            i_3 = (_e14 + 1.0);
+            float _e14 = i_4;
+            i_4 = (_e14 + 1.0);
         }
         loop_init_4 = false;
-        float _e4 = i_3;
+        float _e4 = i_4;
         if ((_e4 < 8.5)) {
         } else {
             break;
         }
         {
-            float _e7 = i_3;
+            float _e7 = i_4;
             bool _e11 = inMesh(mix(a_2, b_2, (_e7 / 8.0)));
             if (!(_e11)) {
                 return false;
@@ -1117,18 +1117,18 @@ vec4 history(vec2 uv) {
 
 float meshVisible(vec3 p_22, vec3 d_8, float r) {
     float t_1 = 0.0;
-    int i_4 = 0;
-    bool local_34 = false;
-    bool local_35 = false;
+    int i_5 = 0;
+    bool local_39 = false;
+    bool local_40 = false;
     t_1 = (0.7 + (0.8 * r));
     bool loop_init_5 = true;
     while(true) {
         if (!loop_init_5) {
-            int _e113 = i_4;
-            i_4 = (_e113 + 1);
+            int _e113 = i_5;
+            i_5 = (_e113 + 1);
         }
         loop_init_5 = false;
-        int _e10 = i_4;
+        int _e10 = i_5;
         if ((_e10 < 16)) {
         } else {
             break;
@@ -1158,18 +1158,18 @@ float meshVisible(vec3 p_22, vec3 d_8, float r) {
             float len = length(q_4);
             float gap = (len - g_1);
             if ((g_1 > 0.0)) {
-                local_34 = (gap > (0.25 + (0.003 * len)));
+                local_39 = (gap > (0.25 + (0.003 * len)));
             } else {
-                local_34 = false;
+                local_39 = false;
             }
-            bool _e97 = local_34;
+            bool _e97 = local_39;
             if (_e97) {
                 float _e100 = t_1;
-                local_35 = (gap < (10.0 + (0.5 * _e100)));
+                local_40 = (gap < (10.0 + (0.5 * _e100)));
             } else {
-                local_35 = false;
+                local_40 = false;
             }
-            bool _e107 = local_35;
+            bool _e107 = local_40;
             if (_e107) {
                 return 0.0;
             }
@@ -1181,16 +1181,16 @@ float meshVisible(vec3 p_22, vec3 d_8, float r) {
 }
 
 vec3 flightSun(vec2 p_23) {
-    bool local_36 = false;
+    bool local_41 = false;
     ivec2 c_10 = min(max(ivec2(floor(((p_23 - REG_MIN) / vec2(32.0)))), ivec2(0)), ivec2(1279));
     vec4 _e15 = texelFetch(_group_0_binding_16_fs, c_10, 0);
     int v_2 = (int(((_e15.x * 255.0) + 0.5)) - 1);
     if (!((v_2 < 0))) {
-        local_36 = (v_2 > 191);
+        local_41 = (v_2 > 191);
     } else {
-        local_36 = true;
+        local_41 = true;
     }
-    bool _e32 = local_36;
+    bool _e32 = local_41;
     if (_e32) {
         return FLIGHT;
     }
@@ -1201,7 +1201,7 @@ vec3 flightSun(vec2 p_23) {
 
 vec3 unshade(vec3 alb_1, vec3 o_2, vec3 n_2, vec2 r_1, vec3 sun, bool screen) {
     float lit = 0.0;
-    bool local_37 = false;
+    bool local_42 = false;
     float lum_2 = dot(alb_1, vec3(0.3, 0.6, 0.1));
     float dark = (smoothstep(0.2, 0.09, lum_2) * smoothstep(0.012, 0.0, (alb_1.y - max(alb_1.x, alb_1.z))));
     if ((dark <= 0.0)) {
@@ -1217,11 +1217,11 @@ vec3 unshade(vec3 alb_1, vec3 o_2, vec3 n_2, vec2 r_1, vec3 sun, bool screen) {
     }
     float _e51 = lit;
     if ((_e51 > 0.0)) {
-        local_37 = screen;
+        local_42 = screen;
     } else {
-        local_37 = false;
+        local_42 = false;
     }
-    bool _e57 = local_37;
+    bool _e57 = local_42;
     if (_e57) {
         float _e58 = lit;
         float _e60 = meshVisible(o_2, d_11, r_1.x);
@@ -1236,10 +1236,10 @@ vec3 unshade(vec3 alb_1, vec3 o_2, vec3 n_2, vec2 r_1, vec3 sun, bool screen) {
 Surf meshSurface(vec3 p_24, vec3 rd_3, float foot_4, vec3 n_3, vec3 alb_2) {
     Surf s_4 = Surf(vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0);
     bool bld = false;
-    bool local_38 = false;
-    bool local_39 = false;
-    bool local_40 = false;
-    bool local_41 = false;
+    bool local_43 = false;
+    bool local_44 = false;
+    bool local_45 = false;
+    bool local_46 = false;
     s_4.n = n_3;
     s_4.alb = alb_2;
     float lum_3 = dot(alb_2, vec3(0.3, 0.6, 0.1));
@@ -1250,21 +1250,21 @@ Surf meshSurface(vec3 p_24, vec3 rd_3, float foot_4, vec3 n_3, vec3 alb_2) {
         float _e24 = sdf(inn);
         if ((max(_e23, _e24) > 0.0)) {
             float _e32 = ground(p_24.xz);
-            local_38 = (p_24.y > (_e32 + 2.0));
+            local_43 = (p_24.y > (_e32 + 2.0));
         } else {
-            local_38 = false;
+            local_43 = false;
         }
-        bool _e37 = local_38;
+        bool _e37 = local_43;
         bld = _e37;
         vec4 _e48 = texelFetch(_group_0_binding_3_fs, ivec2(((p_24.xz + vec2(4096.0)) * 0.5)), 0);
         s_4.water = ((smoothstep(0.35, 0.65, _e48.z) * step(_e23, -0.8)) * smoothstep(0.8, 0.95, n_3.y));
         bool _e61 = bld;
         if (!(_e61)) {
-            local_39 = (n_3.y > 0.8);
+            local_44 = (n_3.y > 0.8);
         } else {
-            local_39 = false;
+            local_44 = false;
         }
-        bool _e69 = local_39;
+        bool _e69 = local_44;
         if (_e69) {
             vec3 _e71 = lamps(p_24, alb_2, foot_4);
             float _e73 = s_4.water;
@@ -1273,17 +1273,17 @@ Surf meshSurface(vec3 p_24, vec3 rd_3, float foot_4, vec3 n_3, vec3 alb_2) {
         bool _e77 = bld;
         if (_e77) {
             float _e83 = _group_0_binding_0_fs.fw.w;
-            local_40 = (_e83 > 0.05);
+            local_45 = (_e83 > 0.05);
         } else {
-            local_40 = false;
+            local_45 = false;
         }
-        bool _e87 = local_40;
+        bool _e87 = local_45;
         if (_e87) {
-            local_41 = (abs(n_3.y) < 0.4);
+            local_46 = (abs(n_3.y) < 0.4);
         } else {
-            local_41 = false;
+            local_46 = false;
         }
-        bool _e95 = local_41;
+        bool _e95 = local_46;
         if (_e95) {
             vec4 _e96 = attr(inn);
             vec2 nn_3 = normalize(n_3.xz);
@@ -1313,10 +1313,13 @@ Surf meshSurface(vec3 p_24, vec3 rd_3, float foot_4, vec3 n_3, vec3 alb_2) {
 
 vec3 freeOrigin(vec3 p_25, vec3 n_4) {
     vec3 o_3 = vec3(0.0);
-    int i_5 = 1;
-    bool local_42 = false;
-    bool local_43 = false;
-    bool local_44 = false;
+    bool local_47 = false;
+    bool local_48 = false;
+    bool local_49 = false;
+    int i_6 = 1;
+    bool local_50 = false;
+    bool local_51 = false;
+    bool local_52 = false;
     bool _e3 = inCity(p_25.xz);
     if (!(_e3)) {
         float _e9 = height(p_25.xz);
@@ -1324,65 +1327,93 @@ vec3 freeOrigin(vec3 p_25, vec3 n_4) {
         return ((p_25 + (n_4 * 2.0)) + vec3(0.0, (max((_e9 - p_25.y), 0.0) * step((_e15 - p_25.y), 4.0)), 0.0));
     }
     o_3 = (p_25 + (n_4 * 0.15));
+    if ((n_4.y > 0.5)) {
+        float _e36 = ground(p_25.xz);
+        local_47 = (p_25.y < (_e36 + 1.0));
+    } else {
+        local_47 = false;
+    }
+    bool _e41 = local_47;
+    if (_e41) {
+        vec3 _e44 = o_3;
+        float _e46 = height(_e44.xz);
+        float _e48 = o_3.y;
+        local_48 = (_e46 > (_e48 + 0.5));
+    } else {
+        local_48 = false;
+    }
+    bool _e53 = local_48;
+    if (_e53) {
+        vec3 _e56 = o_3;
+        float _e58 = sdf(_e56.xz);
+        local_49 = (_e58 <= 0.0);
+    } else {
+        local_49 = false;
+    }
+    bool _e62 = local_49;
+    if (_e62) {
+        vec3 _e63 = o_3;
+        return _e63;
+    }
     bool loop_init_6 = true;
     while(true) {
         if (!loop_init_6) {
-            int _e52 = i_5;
-            i_5 = (_e52 + 1);
+            int _e87 = i_6;
+            i_6 = (_e87 + 1);
         }
         loop_init_6 = false;
-        int _e31 = i_5;
-        if ((_e31 < 5)) {
+        int _e66 = i_6;
+        if ((_e66 < 5)) {
         } else {
             break;
         }
         {
-            float _e35 = o_3.y;
-            vec3 _e36 = o_3;
-            float _e38 = height(_e36.xz);
-            if ((_e35 > (_e38 + 0.03))) {
-                vec3 _e42 = o_3;
-                return _e42;
+            float _e70 = o_3.y;
+            vec3 _e71 = o_3;
+            float _e73 = height(_e71.xz);
+            if ((_e70 > (_e73 + 0.03))) {
+                vec3 _e77 = o_3;
+                return _e77;
             }
-            int _e43 = i_5;
-            o_3 = (p_25 + (n_4 * (0.15 + (0.6 * float(_e43)))));
+            int _e78 = i_6;
+            o_3 = (p_25 + (n_4 * (0.15 + (0.6 * float(_e78)))));
         }
     }
-    float _e55 = sdf(p_25.xz);
-    vec3 _e56 = o_3;
-    float _e58 = height(_e56.xz);
-    float _e60 = o_3.y;
-    float up_1 = (_e58 - _e60);
-    if ((_e55 > 0.0)) {
-        local_42 = (_e55 < 3.0);
+    float _e90 = sdf(p_25.xz);
+    vec3 _e91 = o_3;
+    float _e93 = height(_e91.xz);
+    float _e95 = o_3.y;
+    float up_1 = (_e93 - _e95);
+    if ((_e90 > 0.0)) {
+        local_50 = (_e90 < 3.0);
     } else {
-        local_42 = false;
+        local_50 = false;
     }
-    bool _e69 = local_42;
-    if (_e69) {
-        local_43 = (up_1 > 2.0);
+    bool _e104 = local_50;
+    if (_e104) {
+        local_51 = (up_1 > 2.0);
     } else {
-        local_43 = false;
+        local_51 = false;
     }
-    bool _e75 = local_43;
-    if (_e75) {
-        vec2 _e77 = sdfGrad(p_25.xz);
-        vec2 q_5 = (p_25.xz - ((_e77 / vec2(max(length(_e77), 0.001))) * (_e55 + 0.5)));
-        float _e90 = ground(q_5);
-        return vec3(q_5.x, (max(p_25.y, _e90) + 0.15), q_5.y);
+    bool _e110 = local_51;
+    if (_e110) {
+        vec2 _e112 = sdfGrad(p_25.xz);
+        vec2 q_5 = (p_25.xz - ((_e112 / vec2(max(length(_e112), 0.001))) * (_e90 + 0.5)));
+        float _e125 = ground(q_5);
+        return vec3(q_5.x, (max(p_25.y, _e125) + 0.15), q_5.y);
     }
     if (!((up_1 < 2.5))) {
-        local_44 = (_e55 > 0.0);
+        local_52 = (_e90 > 0.0);
     } else {
-        local_44 = true;
+        local_52 = true;
     }
-    bool _e104 = local_44;
-    if (_e104) {
-        float _e106 = o_3.y;
-        o_3.y = (_e106 + (max(up_1, 0.0) + 0.1));
+    bool _e139 = local_52;
+    if (_e139) {
+        float _e141 = o_3.y;
+        o_3.y = (_e141 + (max(up_1, 0.0) + 0.1));
     }
-    vec3 _e112 = o_3;
-    return _e112;
+    vec3 _e147 = o_3;
+    return _e147;
 }
 
 vec3 sunAt(float H) {
@@ -1422,18 +1453,25 @@ void main() {
     bool local_8 = false;
     bool local_9 = false;
     bool local_10 = false;
-    float v = 0.0;
     bool local_11 = false;
+    bool local_12 = false;
+    bool local_13 = false;
+    bool local_14 = false;
+    float open = 0.0;
+    int i_1 = 0;
+    bool local_15 = false;
+    float v = 0.0;
+    bool local_16 = false;
     vec3 direct = vec3(0.0);
     float nl = 0.0;
-    bool local_12 = false;
+    bool local_17 = false;
     vec3 ind = vec3(0.0);
     vec3 refl = vec3(0.0);
     float sh = 1.0;
     float n = 0.0;
     vec3 hist = vec3(0.0);
     vec3 d = vec3(0.0);
-    bool local_13 = false;
+    bool local_18 = false;
     FOut out_ = FOut(vec4(0.0), 0.0);
     vec2 px_2 = floor(fc.xy);
     vec2 _e9 = rnd(((px_2 * 0.0) + vec2(7.0)), 1.0);
@@ -1583,274 +1621,334 @@ void main() {
             float _e403 = h.t;
             o_1 = ((ro_1 + (rd_4 * _e389)) + (_e393 * (((_e395 ? 0.06 : 1.6) + (foot_5 * 0.5)) + (_e403 * 0.0004))));
         }
-        float _e416 = _group_0_binding_0_fs.tr.w;
-        if ((_e416 > 0.0)) {
-            bool _e422 = inCity(p_26.xz);
-            local_7 = _e422;
+        bool _e413 = mesh;
+        if (!(_e413)) {
+            float _e420 = _group_0_binding_0_fs.tr.w;
+            local_7 = (_e420 > 0.0);
         } else {
-            local_7 = false;
+            local_7 = true;
         }
         bool _e424 = local_7;
         if (_e424) {
-            vec3 _e425 = o_1;
-            float _e427 = height(_e425.xz);
-            float _e429 = o_1.y;
-            if ((_e427 > _e429)) {
-                vec3 _e433 = o_1;
-                float _e435 = sdf(_e433.xz);
-                local_8 = (_e435 <= 0.0);
+            bool _e428 = inCity(p_26.xz);
+            local_8 = _e428;
+        } else {
+            local_8 = false;
+        }
+        bool _e430 = local_8;
+        if (_e430) {
+            bool _e433 = leaf;
+            if (!(_e433)) {
+                local_10 = (mode_1 < 0.5);
             } else {
-                local_8 = false;
+                local_10 = true;
             }
-            bool _e439 = local_8;
-            if (_e439) {
-                vec3 _e442 = o_1;
-                bool _e444 = inCrown(_e442.xz);
-                local_9 = _e444;
+            bool _e440 = local_10;
+            if (!(_e440)) {
+                local_11 = (mode_1 > 1.5);
             } else {
-                local_9 = false;
+                local_11 = true;
             }
-            bool _e446 = local_9;
-            if (_e446) {
-                float _e448 = o_1.y;
-                float deep = (_e427 - _e448);
-                bool _e450 = leaf;
-                if (_e450) {
+            bool _e447 = local_11;
+            local_9 = _e447;
+        } else {
+            local_9 = false;
+        }
+        bool _e449 = local_9;
+        if (_e449) {
+            vec3 _e450 = o_1;
+            float _e452 = height(_e450.xz);
+            float _e454 = o_1.y;
+            if ((_e452 > _e454)) {
+                vec3 _e458 = o_1;
+                float _e460 = sdf(_e458.xz);
+                local_12 = (_e460 <= 0.0);
+            } else {
+                local_12 = false;
+            }
+            bool _e464 = local_12;
+            if (_e464) {
+                bool _e467 = mesh;
+                if (!(_e467)) {
+                    vec3 _e471 = o_1;
+                    bool _e473 = inCrown(_e471.xz);
+                    local_14 = _e473;
+                } else {
+                    local_14 = true;
+                }
+                bool _e475 = local_14;
+                local_13 = _e475;
+            } else {
+                local_13 = false;
+            }
+            bool _e477 = local_13;
+            if (_e477) {
+                float _e479 = o_1.y;
+                float deep = (_e452 - _e479);
+                bool _e481 = leaf;
+                if (_e481) {
                     thruSun = exp((-(deep) * 0.45));
                     thruSky = (0.25 + (0.75 * exp((-(deep) * 0.3))));
                 } else {
-                    vec4 _e466 = _group_0_binding_0_fs.sun;
-                    float _e471 = _group_0_binding_0_fs.sun.y;
-                    vec2 q_6 = (p_26.xz + ((_e466.xz / vec2(max(_e471, 0.25))) * min(deep, 8.0)));
-                    float _e482 = vnoise((q_6 * 1.3));
-                    float _e490 = vnoise(((q_6 * 3.1) + vec2(7.0)));
-                    thruSun = (0.06 + (0.8 * smoothstep(0.6, 0.8, ((0.55 * _e482) + (0.45 * _e490)))));
-                    thruSky = 0.38;
+                    vec4 _e497 = _group_0_binding_0_fs.sun;
+                    float _e502 = _group_0_binding_0_fs.sun.y;
+                    vec2 q_6 = (p_26.xz + ((_e497.xz / vec2(max(_e502, 0.25))) * min(deep, 8.0)));
+                    float _e513 = vnoise((q_6 * 1.3));
+                    float _e521 = vnoise(((q_6 * 3.1) + vec2(7.0)));
+                    thruSun = (0.06 + (0.8 * smoothstep(0.6, 0.8, ((0.55 * _e513) + (0.45 * _e521)))));
+                    bool loop_init_7 = true;
+                    while(true) {
+                        if (!loop_init_7) {
+                            int _e570 = i_1;
+                            i_1 = (_e570 + 1);
+                        }
+                        loop_init_7 = false;
+                        int _e536 = i_1;
+                        if ((_e536 < 4)) {
+                        } else {
+                            break;
+                        }
+                        {
+                            int _e539 = i_1;
+                            int _e548 = i_1;
+                            vec2 e_6 = vec2(float((((_e539 - 2 * (_e539 / 2)) == 0) ? 6 : -6)), float(((_e548 < 2) ? 6 : -6)));
+                            float _e556 = open;
+                            vec3 _e557 = o_1;
+                            float _e560 = height((_e557.xz + e_6));
+                            float _e562 = o_1.y;
+                            open = (_e556 + (0.25 * step(_e560, (_e562 + 2.5))));
+                        }
+                    }
+                    float rim = smoothstep(0.3, 2.5, deep);
+                    float _e575 = thruSun;
+                    thruSun = mix(1.0, _e575, rim);
+                    float _e578 = open;
+                    thruSky = mix(1.0, (0.38 + (0.42 * _e578)), rim);
                 }
-                float _e503 = o_1.x;
-                float _e507 = o_1.z;
-                o_1 = vec3(_e503, (_e427 + 0.1), _e507);
+                float _e586 = o_1.x;
+                float _e590 = o_1.z;
+                o_1 = vec3(_e586, (_e452 + 0.1), _e590);
             }
         }
-        vec2 _e510 = rnd(px_2, 2.0);
-        vec2 _e512 = rnd(px_2, 3.0);
+        vec2 _e593 = rnd(px_2, 2.0);
+        vec2 _e595 = rnd(px_2, 3.0);
         if ((mode_1 > 0.5)) {
-            local_10 = (mode_1 < 1.5);
+            local_15 = (mode_1 < 1.5);
         } else {
-            local_10 = false;
+            local_15 = false;
         }
-        bool _e520 = local_10;
-        if (_e520) {
-            float _e529 = _group_0_binding_0_fs.sol.z;
-            float H_1 = (((_e510.x * 2.0) - 1.0) * _e529);
-            vec3 _e531 = sunAt(H_1);
-            vec3 _e535 = s.n;
-            if ((dot(_e531, _e535) > 0.0)) {
-                vec3 _e539 = o_1;
-                float _e542 = visible(_e539, _e531, 9000.0, 110);
-                v = _e542;
+        bool _e603 = local_15;
+        if (_e603) {
+            float _e612 = _group_0_binding_0_fs.sol.z;
+            float H_1 = (((_e593.x * 2.0) - 1.0) * _e612);
+            vec3 _e614 = sunAt(H_1);
+            vec3 _e618 = s.n;
+            if ((dot(_e614, _e618) > 0.0)) {
+                vec3 _e622 = o_1;
+                float _e625 = visible(_e622, _e614, 9000.0, 110);
+                v = _e625;
             }
-            float _e543 = v;
-            if ((_e543 > 0.0)) {
-                bool _e548 = town;
-                local_11 = _e548;
+            float _e626 = v;
+            if ((_e626 > 0.0)) {
+                bool _e631 = town;
+                local_16 = _e631;
             } else {
-                local_11 = false;
+                local_16 = false;
             }
-            bool _e550 = local_11;
-            if (_e550) {
-                float _e551 = v;
-                vec3 _e552 = o_1;
-                float _e554 = meshVisible(_e552, _e531, _e512.y);
-                v = (_e551 * _e554);
+            bool _e633 = local_16;
+            if (_e633) {
+                float _e634 = v;
+                vec3 _e635 = o_1;
+                float _e637 = meshVisible(_e635, _e614, _e595.y);
+                v = (_e634 * _e637);
             }
-            vec3 _e557 = s.n;
-            float shade = (0.55 + (0.45 * dot(_e557, vec3(-0.5263158, 0.7894737, 0.3157895))));
-            float _e567 = v;
-            vec3 _e569 = s.alb;
-            col = vec3(_e567, (shade * mix(1.0, (0.72 + dot(_e569, vec3(0.5))), 0.6)), fogd);
+            vec3 _e640 = s.n;
+            float shade = (0.55 + (0.45 * dot(_e640, vec3(-0.5263158, 0.7894737, 0.3157895))));
+            float _e650 = v;
+            vec3 _e652 = s.alb;
+            col = vec3(_e650, (shade * mix(1.0, (0.72 + dot(_e652, vec3(0.5))), 0.6)), fogd);
         } else {
-            float _e586 = _group_0_binding_0_fs.sun.w;
-            if ((_e586 > 0.0)) {
-                float rr = (0.0047 * sqrt(_e510.x));
-                vec4 _e595 = _group_0_binding_0_fs.sun;
-                vec4 _e599 = _group_0_binding_0_fs.sun;
-                vec3 _e613 = basis(_e599.xyz, vec3((rr * cos((6.2831855 * _e510.y))), (rr * sin((6.2831855 * _e510.y))), 0.0));
-                vec3 sd = normalize((_e595.xyz + _e613));
-                vec3 _e617 = s.n;
-                nl = dot(_e617, sd);
-                bool _e620 = leaf;
-                if (_e620) {
-                    float _e621 = nl;
-                    nl = ((_e621 + 0.35) / 1.35);
+            float _e669 = _group_0_binding_0_fs.sun.w;
+            if ((_e669 > 0.0)) {
+                float rr = (0.0047 * sqrt(_e593.x));
+                vec4 _e678 = _group_0_binding_0_fs.sun;
+                vec4 _e682 = _group_0_binding_0_fs.sun;
+                vec3 _e696 = basis(_e682.xyz, vec3((rr * cos((6.2831855 * _e593.y))), (rr * sin((6.2831855 * _e593.y))), 0.0));
+                vec3 sd = normalize((_e678.xyz + _e696));
+                vec3 _e700 = s.n;
+                nl = dot(_e700, sd);
+                bool _e703 = leaf;
+                if (_e703) {
+                    float _e704 = nl;
+                    nl = ((_e704 + 0.35) / 1.35);
                 }
-                float _e626 = nl;
-                if ((_e626 > 0.0)) {
-                    vec4 _e631 = _group_0_binding_0_fs.sunc;
-                    float _e636 = _group_0_binding_0_fs.sun.w;
-                    float _e640 = nl;
-                    float _e642 = thruSun;
-                    float _e644 = cloudShadow(p_26);
-                    direct = (((((_e631.xyz * _e636) * 3.6) * _e640) * _e642) * _e644);
-                    float _e647 = direct.x;
-                    if ((_e647 > 0.002)) {
-                        vec3 _e650 = direct;
-                        vec3 _e651 = o_1;
-                        float _e654 = visible(_e651, sd, 16000.0, 110);
-                        direct = (_e650 * _e654);
+                float _e709 = nl;
+                if ((_e709 > 0.0)) {
+                    vec4 _e714 = _group_0_binding_0_fs.sunc;
+                    float _e719 = _group_0_binding_0_fs.sun.w;
+                    float _e723 = nl;
+                    float _e725 = thruSun;
+                    float _e727 = cloudShadow(p_26);
+                    direct = (((((_e714.xyz * _e719) * 3.6) * _e723) * _e725) * _e727);
+                    float _e730 = direct.x;
+                    if ((_e730 > 0.002)) {
+                        vec3 _e733 = direct;
+                        vec3 _e734 = o_1;
+                        float _e737 = visible(_e734, sd, 16000.0, 110);
+                        direct = (_e733 * _e737);
                     }
-                    float _e657 = direct.x;
-                    if ((_e657 > 0.002)) {
-                        bool _e662 = town;
-                        local_12 = _e662;
+                    float _e740 = direct.x;
+                    if ((_e740 > 0.002)) {
+                        bool _e745 = town;
+                        local_17 = _e745;
                     } else {
-                        local_12 = false;
+                        local_17 = false;
                     }
-                    bool _e664 = local_12;
-                    if (_e664) {
-                        vec3 _e665 = direct;
-                        vec3 _e666 = o_1;
-                        float _e668 = meshVisible(_e666, sd, _e512.y);
-                        direct = (_e665 * _e668);
+                    bool _e747 = local_17;
+                    if (_e747) {
+                        vec3 _e748 = direct;
+                        vec3 _e749 = o_1;
+                        float _e751 = meshVisible(_e749, sd, _e595.y);
+                        direct = (_e748 * _e751);
                     }
                 }
             }
-            float ph = (6.2831855 * _e512.y);
-            float sr = sqrt(_e512.x);
-            vec3 _e676 = s.n;
-            vec3 _e688 = basis(_e676, vec3((sr * cos(ph)), (sr * sin(ph)), sqrt(max((1.0 - _e512.x), 0.0))));
-            vec3 _e690 = o_1;
-            Hit _e696 = march(_e690, _e688, 0.05, 260.0, 0.02, 2.0, 40);
-            if (_e696.ok) {
-                vec3 _e698 = o_1;
-                vec3 gp = (_e698 + (_e688 * _e696.t));
-                vec3 _e704 = ortho(gp.xz, 8.0);
-                vec4 _e710 = _group_0_binding_0_fs.sunc;
-                float _e715 = _group_0_binding_0_fs.sun.w;
-                float _e722 = _group_0_binding_0_fs.sun.y;
-                vec4 _e730 = _group_0_binding_0_fs.amb;
-                ind = (min(_e704, vec3(0.35)) * ((((_e710.xyz * _e715) * 0.9) * max((_e722 + 0.15), 0.0)) + (_e730.xyz * 0.5)));
+            float ph = (6.2831855 * _e595.y);
+            float sr = sqrt(_e595.x);
+            vec3 _e759 = s.n;
+            vec3 _e771 = basis(_e759, vec3((sr * cos(ph)), (sr * sin(ph)), sqrt(max((1.0 - _e595.x), 0.0))));
+            vec3 _e773 = o_1;
+            Hit _e779 = march(_e773, _e771, 0.05, 260.0, 0.02, 2.0, 40);
+            if (_e779.ok) {
+                vec3 _e781 = o_1;
+                vec3 gp = (_e781 + (_e771 * _e779.t));
+                vec3 _e787 = ortho(gp.xz, 8.0);
+                vec4 _e793 = _group_0_binding_0_fs.sunc;
+                float _e798 = _group_0_binding_0_fs.sun.w;
+                float _e805 = _group_0_binding_0_fs.sun.y;
+                vec4 _e813 = _group_0_binding_0_fs.amb;
+                ind = (min(_e787, vec3(0.35)) * ((((_e793.xyz * _e798) * 0.9) * max((_e805 + 0.15), 0.0)) + (_e813.xyz * 0.5)));
             } else {
-                vec3 _e742 = sky(vec3(_e688.x, max(_e688.y, 0.02), _e688.z));
-                vec4 _e747 = _group_0_binding_0_fs.cl3_;
-                float _e752 = _group_0_binding_0_fs.cl.x;
-                float _e756 = _group_0_binding_0_fs.cl.x;
-                ind = (mix((_e742 * 1.35), _e747.xyz, (_e752 * _e756)) * ((_e688.y > 0.0) ? 1.0 : 0.35));
+                vec3 _e825 = sky(vec3(_e771.x, max(_e771.y, 0.02), _e771.z));
+                vec4 _e830 = _group_0_binding_0_fs.cl3_;
+                float _e835 = _group_0_binding_0_fs.cl.x;
+                float _e839 = _group_0_binding_0_fs.cl.x;
+                ind = (mix((_e825 * 1.35), _e830.xyz, (_e835 * _e839)) * ((_e771.y > 0.0) ? 1.0 : 0.35));
             }
-            vec3 _e766 = ind;
-            vec4 _e769 = _group_0_binding_0_fs.amb;
-            vec4 _e778 = _group_0_binding_0_fs.cl3_;
-            ind = min(_e766, (((_e769.xyz * 3.5) + vec3(0.02)) + _e778.xyz));
-            vec3 _e782 = ind;
-            vec3 _e783 = ind;
-            ind = mix(_e782, vec3(dot(_e783, vec3(0.3, 0.5, 0.2))), 0.42);
-            vec3 _e792 = ind;
-            float _e793 = thruSky;
-            ind = (_e792 * _e793);
-            vec3 _e796 = s.alb;
-            vec3 _e797 = direct;
-            vec3 _e798 = ind;
-            vec3 _e802 = s.emi;
-            col = ((_e796 * (_e797 + _e798)) + _e802);
-            float _e805 = s.water;
-            if ((_e805 > 0.01)) {
-                float _e814 = vnoise(((p_26.xz * 0.45) + vec2(3.0)));
-                float _e823 = vnoise(((p_26.zx * 0.45) + vec2(9.0)));
-                vec3 m_2 = ((vec3((_e814 - 0.5), 0.0, (_e823 - 0.5)) * 0.05) * clamp((2.0 - foot_5), 0.1, 1.0));
+            vec3 _e849 = ind;
+            vec4 _e852 = _group_0_binding_0_fs.amb;
+            vec4 _e861 = _group_0_binding_0_fs.cl3_;
+            ind = min(_e849, (((_e852.xyz * 3.5) + vec3(0.02)) + _e861.xyz));
+            vec3 _e865 = ind;
+            vec3 _e866 = ind;
+            ind = mix(_e865, vec3(dot(_e866, vec3(0.3, 0.5, 0.2))), 0.42);
+            vec3 _e875 = ind;
+            float _e876 = thruSky;
+            ind = (_e875 * _e876);
+            vec3 _e879 = s.alb;
+            vec3 _e880 = direct;
+            vec3 _e881 = ind;
+            vec3 _e885 = s.emi;
+            col = ((_e879 * (_e880 + _e881)) + _e885);
+            float _e888 = s.water;
+            if ((_e888 > 0.01)) {
+                float _e897 = vnoise(((p_26.xz * 0.45) + vec2(3.0)));
+                float _e906 = vnoise(((p_26.zx * 0.45) + vec2(9.0)));
+                vec3 m_2 = ((vec3((_e897 - 0.5), 0.0, (_e906 - 0.5)) * 0.05) * clamp((2.0 - foot_5), 0.1, 1.0));
                 vec3 wn = normalize((vec3(0.0, 1.0, 0.0) + m_2));
                 vec3 rf_2 = reflect(rd_4, wn);
                 float fr_1 = (0.02 + (0.98 * pow((1.0 - max(-(dot(rd_4, wn)), 0.0)), 5.0)));
-                vec3 _e862 = sky(normalize(vec3(rf_2.x, max(rf_2.y, 0.02), rf_2.z)));
-                refl = _e862;
-                vec3 _e864 = refl;
-                vec3 _e865 = direct;
-                vec4 _e870 = _group_0_binding_0_fs.sun;
-                refl = (_e864 + (((_e865 * 0.35) * pow(max(dot(rf_2, _e870.xyz), 0.0), 350.0)) * 30.0));
-                vec3 _e881 = col;
-                vec3 _e886 = direct;
-                vec3 _e887 = ind;
-                vec3 _e892 = refl;
-                float _e896 = s.water;
-                col = mix(_e881, (((vec3(0.018, 0.045, 0.05) * (_e886 + _e887)) * 1.2) + (_e892 * fr_1)), _e896);
+                vec3 _e945 = sky(normalize(vec3(rf_2.x, max(rf_2.y, 0.02), rf_2.z)));
+                refl = _e945;
+                vec3 _e947 = refl;
+                vec3 _e948 = direct;
+                vec4 _e953 = _group_0_binding_0_fs.sun;
+                refl = (_e947 + (((_e948 * 0.35) * pow(max(dot(rf_2, _e953.xyz), 0.0), 350.0)) * 30.0));
+                vec3 _e964 = col;
+                vec3 _e969 = direct;
+                vec3 _e970 = ind;
+                vec3 _e975 = refl;
+                float _e979 = s.water;
+                col = mix(_e964, (((vec3(0.018, 0.045, 0.05) * (_e969 + _e970)) * 1.2) + (_e975 * fr_1)), _e979);
             }
-            vec3 _e903 = sky(normalize(vec3(rd_4.x, 0.03, rd_4.z)));
-            vec3 air = (_e903 * 0.85);
+            vec3 _e986 = sky(normalize(vec3(rd_4.x, 0.03, rd_4.z)));
+            vec3 air = (_e986 * 0.85);
             if ((fogd < 0.985)) {
-                float _e911 = h.t;
-                float _e916 = cloudShadow((ro_1 + (rd_4 * (_e911 * _e512.x))));
-                sh = _e916;
+                float _e994 = h.t;
+                float _e999 = cloudShadow((ro_1 + (rd_4 * (_e994 * _e595.x))));
+                sh = _e999;
             }
-            vec4 _e919 = _group_0_binding_0_fs.cl3_;
-            float _e923 = sh;
-            float _e930 = _group_0_binding_0_fs.cl.x;
-            float _e936 = _group_0_binding_0_fs.cl.x;
-            vec3 _e942 = col;
-            col = mix(mix((_e919.xyz * 0.55), air, (mix(0.45, 1.0, _e923) * (1.0 - ((0.6 * _e930) * _e936)))), _e942, fogd);
+            vec4 _e1002 = _group_0_binding_0_fs.cl3_;
+            float _e1006 = sh;
+            float _e1013 = _group_0_binding_0_fs.cl.x;
+            float _e1019 = _group_0_binding_0_fs.cl.x;
+            vec3 _e1025 = col;
+            col = mix(mix((_e1002.xyz * 0.55), air, (mix(0.45, 1.0, _e1006) * (1.0 - ((0.6 * _e1013) * _e1019)))), _e1025, fogd);
         }
     }
-    vec3 _e944 = col;
-    col = min(_e944, vec3(40.0));
-    float _e956 = _group_0_binding_0_fs.pcam.w;
-    if ((_e956 > 0.5)) {
-        float _e962 = _group_0_binding_0_fs.res.z;
-        if ((_e962 > 0.5)) {
-            vec4 _e968 = _group_0_binding_0_fs.res;
-            vec2 huv = (fc.xy / _e968.xy);
+    vec3 _e1027 = col;
+    col = min(_e1027, vec3(40.0));
+    float _e1039 = _group_0_binding_0_fs.pcam.w;
+    if ((_e1039 > 0.5)) {
+        float _e1045 = _group_0_binding_0_fs.res.z;
+        if ((_e1045 > 0.5)) {
+            vec4 _e1051 = _group_0_binding_0_fs.res;
+            vec2 huv = (fc.xy / _e1051.xy);
             vec4 hv = textureLod(_group_0_binding_8_fs, vec2(huv), 0.0);
             hist = hv.xyz;
             n = hv.w;
         } else {
             d = rd_4;
-            bool _e979 = h.ok;
-            if (_e979) {
-                vec4 _e982 = _group_0_binding_0_fs.pcam;
-                d = (p_26 - _e982.xyz);
+            bool _e1062 = h.ok;
+            if (_e1062) {
+                vec4 _e1065 = _group_0_binding_0_fs.pcam;
+                d = (p_26 - _e1065.xyz);
             }
-            vec3 _e985 = d;
-            vec4 _e988 = _group_0_binding_0_fs.pfw;
-            float z_1 = dot(_e985, _e988.xyz);
-            vec3 _e991 = d;
-            vec4 _e994 = _group_0_binding_0_fs.prx;
-            float _e1000 = _group_0_binding_0_fs.prx.w;
-            vec3 _e1002 = d;
-            vec4 _e1005 = _group_0_binding_0_fs.puy;
-            float _e1011 = _group_0_binding_0_fs.puy.w;
-            vec2 q_7 = (vec2((dot(_e991, _e994.xyz) * _e1000), (dot(_e1002, _e1005.xyz) * _e1011)) / vec2(max(z_1, 0.001)));
-            vec4 _e1032 = _group_0_binding_0_fs.res;
-            vec2 huv_1 = (((vec2(q_7.x, -(q_7.y)) * 0.5) + vec2(0.5)) + ((vec2(0.5) - _e9) / _e1032.xy));
+            vec3 _e1068 = d;
+            vec4 _e1071 = _group_0_binding_0_fs.pfw;
+            float z_1 = dot(_e1068, _e1071.xyz);
+            vec3 _e1074 = d;
+            vec4 _e1077 = _group_0_binding_0_fs.prx;
+            float _e1083 = _group_0_binding_0_fs.prx.w;
+            vec3 _e1085 = d;
+            vec4 _e1088 = _group_0_binding_0_fs.puy;
+            float _e1094 = _group_0_binding_0_fs.puy.w;
+            vec2 q_7 = (vec2((dot(_e1074, _e1077.xyz) * _e1083), (dot(_e1085, _e1088.xyz) * _e1094)) / vec2(max(z_1, 0.001)));
+            vec4 _e1115 = _group_0_binding_0_fs.res;
+            vec2 huv_1 = (((vec2(q_7.x, -(q_7.y)) * 0.5) + vec2(0.5)) + ((vec2(0.5) - _e9) / _e1115.xy));
             if ((z_1 > 0.0)) {
-                local_13 = (max(abs(q_7.x), abs(q_7.y)) < 1.0);
+                local_18 = (max(abs(q_7.x), abs(q_7.y)) < 1.0);
             } else {
-                local_13 = false;
+                local_18 = false;
             }
-            bool _e1048 = local_13;
-            if (_e1048) {
-                vec4 _e1049 = history(huv_1);
-                vec4 _e1053 = textureLod(_group_0_binding_9_fs, vec2(huv_1), 0.0);
-                float ht = _e1053.x;
-                vec3 _e1055 = d;
-                bool _e1058 = h.ok;
-                float dist = (_e1058 ? length(_e1055) : 60000.0);
+            bool _e1131 = local_18;
+            if (_e1131) {
+                vec4 _e1132 = history(huv_1);
+                vec4 _e1136 = textureLod(_group_0_binding_9_fs, vec2(huv_1), 0.0);
+                float ht = _e1136.x;
+                vec3 _e1138 = d;
+                bool _e1141 = h.ok;
+                float dist = (_e1141 ? length(_e1138) : 60000.0);
                 if ((abs((ht - dist)) < (1.5 + (dist * 0.03)))) {
-                    hist = _e1049.xyz;
-                    n = _e1049.w;
+                    hist = _e1132.xyz;
+                    n = _e1132.w;
                 }
             }
         }
     }
-    float _e1070 = n;
-    float _e1074 = _group_0_binding_0_fs.pfw.w;
-    n = min(_e1070, _e1074);
-    vec3 _e1078 = hist;
-    vec3 _e1079 = col;
-    float _e1080 = n;
-    float _e1086 = n;
-    out_.col = vec4(mix(_e1078, _e1079, (1.0 / (_e1080 + 1.0))), (_e1086 + 1.0));
-    float _e1092 = h.t;
-    out_.dist = _e1092;
-    FOut _e1093 = out_;
-    _fs2p_location0 = _e1093.col;
-    _fs2p_location1 = _e1093.dist;
+    float _e1153 = n;
+    float _e1157 = _group_0_binding_0_fs.pfw.w;
+    n = min(_e1153, _e1157);
+    vec3 _e1161 = hist;
+    vec3 _e1162 = col;
+    float _e1163 = n;
+    float _e1169 = n;
+    out_.col = vec4(mix(_e1161, _e1162, (1.0 / (_e1163 + 1.0))), (_e1169 + 1.0));
+    float _e1175 = h.t;
+    out_.dist = _e1175;
+    FOut _e1176 = out_;
+    _fs2p_location0 = _e1176.col;
+    _fs2p_location1 = _e1176.dist;
     return;
 }
 

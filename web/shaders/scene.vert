@@ -72,13 +72,13 @@ vec3 basis(vec3 n_1, vec3 d_2) {
 }
 
 float vnoise(vec2 p_11) {
-    vec2 i_6 = floor(p_11);
+    vec2 i_7 = floor(p_11);
     vec2 f = fract(p_11);
     vec2 w = ((f * f) * (vec2(3.0) - (2.0 * f)));
-    vec2 _e10 = hash2_(i_6);
-    vec2 _e16 = hash2_((i_6 + vec2(1.0, 0.0)));
-    vec2 _e24 = hash2_((i_6 + vec2(0.0, 1.0)));
-    vec2 _e30 = hash2_((i_6 + vec2(1.0, 1.0)));
+    vec2 _e10 = hash2_(i_7);
+    vec2 _e16 = hash2_((i_7 + vec2(1.0, 0.0)));
+    vec2 _e24 = hash2_((i_7 + vec2(0.0, 1.0)));
+    vec2 _e30 = hash2_((i_7 + vec2(1.0, 1.0)));
     return mix(mix(_e10.x, _e16.x, w.x), mix(_e24.x, _e30.x, w.x), w.y);
 }
 

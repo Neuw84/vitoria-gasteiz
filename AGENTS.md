@@ -18,7 +18,7 @@ web/                 sitio estático, sin build ni dependencias; es lo que se pu
   shaders/*.wgsl     FUENTE de los shaders (common + scene, common + clouds, common + shadow, common + mesh, display, blit)
   shaders/*.{vert,frag}  GENERADOS por tools/build_shaders.sh: no editar a mano
   data/              capas horneadas (GENERADAS por tools/)
-tools/               download.py → bake.py → orto.py, bake_noise.py y mesh.py; config.py fija la extensión; publish.sh prepara el despliegue
+tools/               download.py → canopy.py → bake.py → orto.py, bake_noise.py y mesh.py; config.py fija la extensión; publish.sh prepara el despliegue
 tests/               pruebas de Node (cámara, sol, meteorología, datos, malla 3D, árboles)
 ```
 
@@ -29,8 +29,8 @@ npm test                                   # pruebas, sin instalar nada
 python3 -m http.server -d web 8000         # servidor local
 sh tools/build_shaders.sh                  # tras tocar cualquier .wgsl (cargo install naga-cli)
 
-pip install -r requirements.txt            # solo para regenerar datos (~0,8 GB, unos 10 min)
-python tools/download.py raw bta && python tools/bake.py raw bta web/data
+pip install -r requirements.txt            # solo para regenerar datos (~1,1 GB, unos 15 min)
+python tools/download.py raw bta && python tools/canopy.py raw && python tools/bake.py raw bta web/data
 python tools/orto.py raw web/data && python tools/bake_noise.py web/data
 python tools/mesh.py web/data              # solo la máscara de cobertura de las mallas 3D
 python tools/flight.py raw tools/sol_2025.json   # solo si cambia la malla de 2025: sol de su vuelo por zonas (15 min)
@@ -80,11 +80,11 @@ La atribución es obligatoria y debe seguir visible en el menú de la aplicació
 - *Sombras en los pueblos:* fuera del cuadrado LiDAR de la ciudad el campo de alturas no tiene edificios. Ahí, para la malla de 2025, el sol (el actual y el del vuelo) se comprueba además contra la propia malla en espacio de pantalla (`meshVisible`, 16 lecturas del G-buffer, hasta 40 m). Solo ve lo que está en pantalla.
 
 **Árboles 3D** (`trees.js`). Cerca de la cámara (100 m; 60 en táctil), los árboles del inventario municipal se dibujan como mallas propias en el mismo pase que la malla fotogramétrica, que los reconstruye como bultos o pinchos. En pruebas: apagados salvo que la URL lleve `arboles=N` (250 va bien en escritorio), hasta medir su coste en GPU reales.
-- *Datos:* `data/trees.bin` (posición, altura, copa y porte de 146 000 árboles; lo escribe `inventory` en `bake.py`): los 117 000 del inventario y 29 000 que solo ve el LiDAR (cimas del arbolado que en la ortofoto son verdes), para que cerca de la cámara no convivan árboles 3D y bultos. El porte sale de la especie (`habit`): redondeado, columnar, cónico o péndulo. Donde el LiDAR ve el árbol mandan su altura y su copa medidas (las celdas de arbolado se reparten entre los árboles por cercanía).
+- *Datos:* `data/trees.bin` (posición, altura, copa y porte de 146 000 árboles; lo escribe `inventory` en `bake.py`): los 117 000 del inventario y 29 000 que solo ve el LiDAR (cimas del arbolado que en la ortofoto son verdes), para que cerca de la cámara no convivan árboles 3D y bultos. El porte sale de la especie (`habit`): redondeado, columnar, cónico o péndulo. Donde el LiDAR ve el árbol mandan su altura y su copa medidas (las celdas de arbolado se reparten entre los árboles por cercanía). Por encima de ambos manda la malla de 2026 (`tools/canopy.py` la pasa a alturas de 1 m; `crowns` en `bake.py` mide con ella 99 000 árboles): se voló con hoja, y el inventario a veces da 2 m de copa a árboles de 8. Esas copas también van a las sombras.
 - *Generación:* `tree(porte, semilla)` crea un árbol de referencia (tronco, dos niveles de ramas y tarjetas de hojas, unos 9 000 triángulos) y `skin` su atlas de corteza y hojas en un canvas. Hay 16 variantes por nivel de detalle, creadas al vuelo; cada ejemplar escala la suya a su altura y su copa y la gira. Los árboles de copa grande usan una variante con más hojas y menores, y a más de 45 m se baja un escalón.
 - *Dibujo:* son teselas de tipo 3 en `mesh.wgsl` (`Tile.s` lleva escala y giro). En el G-buffer el alfa distingue hojas (0,25) y corteza (0,125); `scene.wgsl` tiñe las hojas con el color de su copa en la ortofoto y no les aplica `unshade`.
 - *Fundido:* `treeMix` da el peso del árbol según la distancia a la cámara (`tr.w` es el radio). Árbol, foto y campo de alturas lo comparan con el mismo umbral aleatorio por píxel, así que se reparten los píxeles y la acumulación temporal los funde, sin saltos al moverse. Si hay más de `arboles` a la vista, `Trees.list` encoge el radio poco a poco.
-- *Luz bajo las copas:* para el campo de alturas son columnas macizas, y todo lo de dentro salía negro. `scene.wgsl` busca la luz desde lo alto de la copa y la atenúa: manchas de sol en el suelo (`thruSun`) y según la profundidad en las hojas.
+- *Luz bajo las copas* (con o sin árboles 3D)*:* para el campo de alturas son columnas macizas, y todo lo de dentro salía negro. `freeOrigin` deja dentro el suelo bajo una copa y `scene.wgsl` busca la luz desde lo alto de la copa y la atenúa: manchas de sol en el suelo (`thruSun`), cielo según lo despejado que esté alrededor (`thruSky`) y según la profundidad en las hojas.
 - *Recorte:* `Trees.update` rasteriza las copas cercanas en una máscara de 256 m alrededor de la cámara (`tTree`: distancia al borde y cota del terreno; se rehace cada 16 m); lo que el LiDAR da por arbolado junto a una copa elegida también cuenta. `fsMesh` descarta ahí la malla de fotos por encima de 1,8 m, y el rayo de la vista ignora la altura de árbol del LiDAR (`bare`, `crown`). Las sombras siguen saliendo del campo de alturas, que ya contiene esas copas.
 
 **Memoria.** En un móvil, pasarse hace que el sistema cierre la pestaña sin avisar.
