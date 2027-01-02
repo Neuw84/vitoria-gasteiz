@@ -481,31 +481,43 @@ vec3 sky(vec3 d_3) {
     return _e133;
 }
 
-vec3 skyView(vec3 d_4) {
+vec3 skyUnder(vec3 d_4) {
+    float _e4 = _group_0_binding_0_fs.cl.x;
+    float _e13 = _group_0_binding_0_fs.cl.y;
+    float _e19 = _group_0_binding_0_fs.cl.y;
+    float _e23 = _group_0_binding_0_fs.cl.z;
+    float _e28 = _group_0_binding_0_fs.cam.y;
+    float k_2 = ((0.92 * smoothstep(0.7, 1.0, _e4)) * (1.0 - smoothstep((_e13 - 200.0), (_e19 + _e23), _e28)));
+    vec3 _e33 = sky(d_4);
+    vec4 _e36 = _group_0_binding_0_fs.cl3_;
+    return mix(_e33, (_e36.xyz * 0.6), k_2);
+}
+
+vec3 skyView(vec3 d_5) {
     vec3 c_1 = vec3(0.0);
     bool local_18 = false;
-    vec3 _e1 = sky(d_4);
+    vec3 _e1 = skyUnder(d_5);
     c_1 = _e1;
     vec4 _e5 = _group_0_binding_0_fs.sun;
-    float mu_1 = dot(d_4, _e5.xyz);
+    float mu_1 = dot(d_5, _e5.xyz);
     vec3 _e8 = c_1;
     vec4 _e11 = _group_0_binding_0_fs.sunc;
     float _e16 = _group_0_binding_0_fs.sun.w;
     c_1 = (_e8 + ((_e11.xyz * _e16) * ((smoothstep(0.99995, 0.99998, mu_1) * 60.0) + (0.5 * pow(max(mu_1, 0.0), 900.0)))));
     float _e35 = _group_0_binding_0_fs.fw.w;
     if ((_e35 > 0.3)) {
-        local_18 = (d_4.y > 0.0);
+        local_18 = (d_5.y > 0.0);
     } else {
         local_18 = false;
     }
     bool _e44 = local_18;
     if (_e44) {
-        vec2 g = ((d_4.xz / vec2((d_4.y + 0.35))) * 190.0);
+        vec2 g = ((d_5.xz / vec2((d_5.y + 0.35))) * 190.0);
         vec2 _e54 = hash2_(floor(g));
         float s_6 = length(((fract(g) - vec2(0.3)) - (0.4 * _e54)));
         vec3 _e63 = c_1;
         float _e79 = _group_0_binding_0_fs.fw.w;
-        c_1 = (_e63 + ((((vec3(0.55, 0.6, 0.7) * step(0.985, _e54.x)) * smoothstep(0.2, 0.0, s_6)) * (_e79 - 0.3)) * smoothstep(0.0, 0.25, d_4.y)));
+        c_1 = (_e63 + ((((vec3(0.55, 0.6, 0.7) * step(0.985, _e54.x)) * smoothstep(0.2, 0.0, s_6)) * (_e79 - 0.3)) * smoothstep(0.0, 0.25, d_5.y)));
     }
     vec3 _e89 = c_1;
     return _e89;
@@ -518,7 +530,7 @@ float remap(float v_1, float a_1, float b_1) {
 float cloudDensity(vec3 p_10, bool fine) {
     bool local_19 = false;
     bool local_20 = false;
-    float d_5 = 0.0;
+    float d_6 = 0.0;
     float _e6 = _group_0_binding_0_fs.cl.y;
     float _e11 = _group_0_binding_0_fs.cl.z;
     float h_2 = ((p_10.y - _e6) / _e11);
@@ -554,8 +566,8 @@ float cloudDensity(vec3 p_10, bool fine) {
     vec4 n_7 = textureLod(_group_0_binding_10_fs, vec3((q_3 / vec3(5900.0, 4300.0, 5900.0))), 0.0);
     float base = mix(n_7.x, n_7.y, 0.18);
     float _e137 = remap((base * prof), (1.0 - (cov * 0.93)), ((1.0 - (cov * 0.97)) + 0.2));
-    d_5 = _e137;
-    float _e139 = d_5;
+    d_6 = _e137;
+    float _e139 = d_6;
     if ((_e139 <= 0.0)) {
         return 0.0;
     }
@@ -563,22 +575,22 @@ float cloudDensity(vec3 p_10, bool fine) {
         vec4 e_1 = textureLod(_group_0_binding_10_fs, vec3((q_3 / vec3(1400.0))), 0.0);
         vec4 e2_ = textureLod(_group_0_binding_10_fs, vec3((q_3.zyx / vec3(430.0))), 0.0);
         float er = mix(e_1.y, e2_.y, 0.42);
-        float _e162 = d_5;
-        float _e175 = d_5;
+        float _e162 = d_6;
+        float _e175 = d_6;
         float _e182 = remap(_e162, ((mix(er, (1.0 - er), clamp((1.0 - (h_2 * 5.0)), 0.0, 1.0)) * 0.74) * (1.0 - (0.45 * _e175))), 0.86);
-        d_5 = _e182;
+        d_6 = _e182;
     }
-    float _e183 = d_5;
+    float _e183 = d_6;
     return (_e183 * mix(0.55, 1.25, h_2));
 }
 
-float cloudRay(vec3 p_11, vec3 d_6) {
+float cloudRay(vec3 p_11, vec3 d_7) {
     float s_1 = 0.0;
     float i_2 = 0.12;
     float _e5 = _group_0_binding_0_fs.cl.y;
-    float t0_1 = (max((_e5 - p_11.y), 0.0) / d_6.y);
+    float t0_1 = (max((_e5 - p_11.y), 0.0) / d_7.y);
     float _e15 = _group_0_binding_0_fs.cl.z;
-    float seg = (_e15 / d_6.y);
+    float seg = (_e15 / d_7.y);
     bool loop_init_3 = true;
     while(true) {
         if (!loop_init_3) {
@@ -594,7 +606,7 @@ float cloudRay(vec3 p_11, vec3 d_6) {
         {
             float _e25 = s_1;
             float _e26 = i_2;
-            float _e32 = cloudDensity((p_11 + (d_6 * (t0_1 + (seg * _e26)))), false);
+            float _e32 = cloudDensity((p_11 + (d_7 * (t0_1 + (seg * _e26)))), false);
             s_1 = (_e25 + _e32);
         }
     }
@@ -607,9 +619,9 @@ float cloudRay(vec3 p_11, vec3 d_6) {
 vec3 shadowBox() {
     vec4 _e2 = _group_0_binding_0_fs.sun;
     float _e7 = _group_0_binding_0_fs.sun.y;
-    vec2 k_2 = (_e2.xz / vec2(max(_e7, 0.01)));
+    vec2 k_3 = (_e2.xz / vec2(max(_e7, 0.01)));
     float _e18 = _group_0_binding_0_fs.cl.y;
-    return vec3((vec2(384.0, -2384.0) + (k_2 * (_e18 - 950.0))), min(((40960.0 + (1100.0 * max(abs(k_2.x), abs(k_2.y)))) + 400.0), 102400.0));
+    return vec3((vec2(384.0, -2384.0) + (k_3 * (_e18 - 950.0))), min(((40960.0 + (1100.0 * max(abs(k_3.x), abs(k_3.y)))) + 400.0), 102400.0));
 }
 
 float cloudShadow(vec3 p_12) {
@@ -670,7 +682,7 @@ vec3 yearColor(float y) {
     vec3 a_5 = vec3(0.36, 0.03, 0.1);
     vec3 b_5 = vec3(0.78, 0.16, 0.08);
     vec3 c_5 = vec3(0.95, 0.52, 0.1);
-    vec3 d_8 = vec3(0.9, 0.82, 0.42);
+    vec3 d_9 = vec3(0.9, 0.82, 0.42);
     vec3 e_2 = vec3(0.2, 0.58, 0.6);
     vec3 f_2 = vec3(0.07, 0.2, 0.55);
     if ((t_2 < 1.0)) {
@@ -680,10 +692,10 @@ vec3 yearColor(float y) {
         return mix(b_5, c_5, (t_2 - 1.0));
     }
     if ((t_2 < 3.0)) {
-        return mix(c_5, d_8, (t_2 - 2.0));
+        return mix(c_5, d_9, (t_2 - 2.0));
     }
     if ((t_2 < 4.0)) {
-        return mix(d_8, e_2, (t_2 - 3.0));
+        return mix(d_9, e_2, (t_2 - 3.0));
     }
     return mix(e_2, f_2, (t_2 - 4.0));
 }
@@ -824,8 +836,8 @@ vec3 lamps(vec3 p_17, vec3 alb, float foot_2) {
     float gray = ((smoothstep(0.1, 0.04, (max(alb.x, max(alb.y, alb.z)) - min(alb.x, min(alb.y, alb.z)))) * smoothstep(0.05, 0.12, lum)) * smoothstep(0.55, 0.35, lum));
     vec2 c_7 = floor((p_17.xz / vec2(24.0)));
     vec2 _e47 = hash2_(c_7);
-    vec2 d_9 = (p_17.xz - (((c_7 + vec2(0.3)) + (0.4 * _e47)) * 24.0));
-    float pool = mix(0.3, (0.1 + (1.3 * exp((-(dot(d_9, d_9)) / 55.0)))), clamp((2.0 - (foot_2 * 0.3)), 0.0, 1.0));
+    vec2 d_10 = (p_17.xz - (((c_7 + vec2(0.3)) + (0.4 * _e47)) * 24.0));
+    float pool = mix(0.3, (0.1 + (1.3 * exp((-(dot(d_10, d_10)) / 55.0)))), clamp((2.0 - (foot_2 * 0.3)), 0.0, 1.0));
     float _e79 = _group_0_binding_0_fs.fw.w;
     return ((((vec3(1.0, 0.66, 0.36) * _e79) * 0.045) * gray) * pool);
 }
@@ -978,7 +990,7 @@ Surf surface(vec3 p_18, vec3 rd_2, float foot_3, float back) {
     } else {
         vec2 uv_5 = ((p_18.xz - REG_MIN) / vec2(40960.0));
         float e_4 = max(20.0, foot_3);
-        float k_3 = (e_4 / 40960.0);
+        float k_4 = (e_4 / 40960.0);
         float _e409 = ground((p_18.xz + vec2(e_4, 0.0)));
         float _e414 = ground((p_18.xz - vec2(e_4, 0.0)));
         gx_1 = (_e409 - _e414);
@@ -988,12 +1000,12 @@ Surf surface(vec3 p_18, vec3 rd_2, float foot_3, float back) {
         vec4 _e432 = textureLod(_group_0_binding_5_fs, vec2(uv_5), 0.0);
         vec2 cov_1 = _e432.xy;
         float _e434 = gx_1;
-        vec4 _e441 = textureLod(_group_0_binding_5_fs, vec2((uv_5 + vec2(k_3, 0.0))), 0.0);
-        vec4 _e449 = textureLod(_group_0_binding_5_fs, vec2((uv_5 - vec2(k_3, 0.0))), 0.0);
+        vec4 _e441 = textureLod(_group_0_binding_5_fs, vec2((uv_5 + vec2(k_4, 0.0))), 0.0);
+        vec4 _e449 = textureLod(_group_0_binding_5_fs, vec2((uv_5 - vec2(k_4, 0.0))), 0.0);
         gx_1 = (_e434 + (30.6 * (_e441.x - _e449.x)));
         float _e455 = gz_1;
-        vec4 _e462 = textureLod(_group_0_binding_5_fs, vec2((uv_5 + vec2(0.0, k_3))), 0.0);
-        vec4 _e470 = textureLod(_group_0_binding_5_fs, vec2((uv_5 - vec2(0.0, k_3))), 0.0);
+        vec4 _e462 = textureLod(_group_0_binding_5_fs, vec2((uv_5 + vec2(0.0, k_4))), 0.0);
+        vec4 _e470 = textureLod(_group_0_binding_5_fs, vec2((uv_5 - vec2(0.0, k_4))), 0.0);
         gz_1 = (_e455 + (30.6 * (_e462.x - _e470.x)));
         s_3.water = smoothstep(0.4, 0.7, cov_1.y);
         float _e482 = gx_1;
@@ -1078,7 +1090,7 @@ vec4 history(vec2 uv) {
     return vec4(clamp(s_7, min(c_9.xyz, min(min(a0_, a1_), min(a2_, a3_))), max(c_9.xyz, max(max(a0_, a1_), max(a2_, a3_)))), c_9.w);
 }
 
-float meshVisible(vec3 p_20, vec3 d_7, float r) {
+float meshVisible(vec3 p_20, vec3 d_8, float r) {
     float t_1 = 0.0;
     int i_4 = 0;
     bool local_30 = false;
@@ -1099,7 +1111,7 @@ float meshVisible(vec3 p_20, vec3 d_7, float r) {
         {
             float _e13 = t_1;
             vec4 _e18 = _group_0_binding_0_fs.cam;
-            vec3 q_4 = ((p_20 + (d_7 * _e13)) - _e18.xyz);
+            vec3 q_4 = ((p_20 + (d_8 * _e13)) - _e18.xyz);
             vec4 _e23 = _group_0_binding_0_fs.fw;
             float z = dot(q_4, _e23.xyz);
             if ((z < 0.5)) {
@@ -1170,12 +1182,12 @@ vec3 unshade(vec3 alb_1, vec3 o_2, vec3 n_2, vec2 r_1, vec3 sun, bool screen) {
     if ((dark <= 0.0)) {
         return alb_1;
     }
-    vec3 d_10 = normalize((sun + ((vec3(r_1.x, r_1.y, fract((r_1.x + r_1.y))) - vec3(0.5)) * 0.05)));
-    lit = max(dot(n_2, d_10), 0.0);
+    vec3 d_11 = normalize((sun + ((vec3(r_1.x, r_1.y, fract((r_1.x + r_1.y))) - vec3(0.5)) * 0.05)));
+    lit = max(dot(n_2, d_11), 0.0);
     float _e43 = lit;
     if ((_e43 > 0.0)) {
         float _e46 = lit;
-        float _e49 = visible(o_2, d_10, 400.0, 60);
+        float _e49 = visible(o_2, d_11, 400.0, 60);
         lit = (_e46 * _e49);
     }
     float _e51 = lit;
@@ -1187,7 +1199,7 @@ vec3 unshade(vec3 alb_1, vec3 o_2, vec3 n_2, vec2 r_1, vec3 sun, bool screen) {
     bool _e57 = local_33;
     if (_e57) {
         float _e58 = lit;
-        float _e60 = meshVisible(o_2, d_10, r_1.x);
+        float _e60 = meshVisible(o_2, d_11, r_1.x);
         lit = (_e58 * _e60);
     }
     float _e62 = lit;
@@ -1502,10 +1514,10 @@ void main() {
                 vec3 _e294 = ortho(p_24.xz, 3.0);
                 vec3 c_12 = (_e294 * vec3(1.35, 1.22, 0.92));
                 float hi = max(c_12.x, max(c_12.y, c_12.z));
-                float k_4 = ((0.7 * smoothstep(0.12, 0.3, ((hi - min(c_12.x, min(c_12.y, c_12.z))) / max(hi, 0.02)))) * step(c_12.z, c_12.y));
+                float k_5 = ((0.7 * smoothstep(0.12, 0.3, ((hi - min(c_12.x, min(c_12.y, c_12.z))) / max(hi, 0.02)))) * step(c_12.z, c_12.y));
                 vec3 _e325 = s.alb;
                 vec3 _e327 = s.alb;
-                s.alb = mix(_e325, (c_12 * clamp((dot(_e327, vec3(0.3, 0.6, 0.1)) / 0.06), 0.45, 1.5)), k_4);
+                s.alb = mix(_e325, (c_12 * clamp((dot(_e327, vec3(0.3, 0.6, 0.1)) / 0.06), 0.45, 1.5)), k_5);
             }
             if ((mode_1 < 0.5)) {
                 local_6 = (pix.w > 0.4);

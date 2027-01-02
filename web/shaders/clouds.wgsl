@@ -74,7 +74,7 @@ fn sunDepth(p: vec3f) -> f32 {
         let S = sunL * ms * powder + amb;
         let e = exp(-sig * st);
         let fog = exp(-t * u.amb.w * 0.55);
-        let air = sky(normalize(vec3f(rd.x, max(rd.y, 0.03), rd.z)));
+        let air = skyUnder(normalize(vec3f(rd.x, max(rd.y, 0.03), rd.z)));
         L += T * (1.0 - e) * mix(air, S, fog);
         dsum += T * (1.0 - e) * t;
         wsum += T * (1.0 - e);

@@ -65,7 +65,19 @@ test('con poca memoria converge a un detalle menor que cabe y cubre la vista', a
   for (let i = 0; i < 400; i++) { m.update(v, 800); await new Promise((r) => setImmediate(r)); peak = Math.max(peak, m.bytes); }
   assert.ok(peak <= 110 * MB, `pico ${peak / MB}`); assert.ok(m.list.length > 0, 'sin cobertura'); assert.ok(m.tol > 2);
   const k = m.key; for (let i = 0; i < 60; i++) { m.update(v, 800); await new Promise((r) => setImmediate(r)); } assert.equal(m.key, k, 'oscila');
-  m.tol = m.floor = m.base * 6; m.update(v, 800); assert.deepEqual(m.list, []);   // demasiado basto: modelo LiDAR
+});
+
+test('si ni con poco detalle cabe la vista, renuncia a lo lejano y conserva lo cercano', async () => {
+  const MB = 2 ** 20, v = { p: [0, 2, 0], f: [0, 0, -1], r: [1, 0, 0], u: [0, 1, 0], tx: .7, ty: .7 };
+  const m = new Mesh({ freeTile() {} }, true, 110);
+  const node = (z, more) => ({ o: [0, 0, z], c: [0, 0, z], r: [20, 5, 20], err: .1, lv: 0, uri: 'u' + z, sub: null, tile: null, state: 0, used: 0, kids: [], ...more });
+  m.root = node(0, { r: [1e7, 1e7, 1e7], err: 1e9, uri: null, kids: Array.from({ length: 40 }, (_, i) => node(-30 - i * 100)) });   // 40 teselas de 10 MB hasta 4 km
+  m.fetchNode = (n) => m.job(n, async () => { await null; n.tile = { bytes: 10 * MB }; m.bytes += 10 * MB; (m.ready ??= new Set()).add(n); });
+  const run = async (n) => { for (let i = 0; i < n; i++) { m.update(v, 800); await new Promise((r) => setImmediate(r)); assert.ok(m.bytes <= 110 * MB); } };
+  await run(500);
+  assert.ok(m.list.some((n) => n.uri === 'u-30') && m.list.length >= 4, `quedan ${m.list.length}`);
+  const k = m.key; await run(60); assert.equal(m.key, k, 'oscila');
+  v.p = [0, 2, -3900]; await run(500); assert.ok(m.list.length && m.reach > 4000, 'al moverse a un sitio que cabe, recupera el alcance');
 });
 
 test('geocéntricas → UTM: coincide con PROJ al milímetro', () => {
