@@ -179,7 +179,7 @@ fn surface(p: vec3f, rd: vec3f, foot: f32, back: f32) -> Surf {
 
 fn inMesh(p: vec2f) -> bool {
   let c = vec2i(floor((p - REG_MIN) / 32.0));
-  return min(c.x, c.y) >= 0 && max(c.x, c.y) < 1280 && textureLoad(tMask, c, 0).x > 0.25;
+  return min(c.x, c.y) >= 0 && max(c.x, c.y) < 1280 && textureLoad(tMask, c, 0).x > 0.002;
 }
 
 // ¿Está cubierto por la malla todo el tramo a-b? Entonces el campo de alturas no puede tapar nada que la malla no tape.
@@ -213,16 +213,46 @@ fn history(uv: vec2f) -> vec4f {
   return vec4f(clamp(s, min(c.xyz, min(min(a0, a1), min(a2, a3))), max(c.xyz, max(max(a0, a1), max(a2, a3)))), c.w);
 }
 
+// Fuera del cuadrado LiDAR de la ciudad el campo de alturas no tiene edificios, así que las sombras de los pueblos se
+// buscan en la propia malla ya rasterizada: se avanza hacia el sol en espacio de pantalla y se compara con su distancia.
+// Solo ve lo que está en pantalla y a menos de 40 m; el resto lo sigue poniendo el relieve.
+fn meshVisible(p: vec3f, d: vec3f, r: f32) -> f32 {
+  var t = 0.7 + 0.8 * r;
+  for (var i = 0; i < 16; i++) {
+    let q = p + d * t - u.cam.xyz;
+    let z = dot(q, u.fw.xyz);
+    if (z < 0.5) { break; }
+    let uv = vec2f(dot(q, u.rx.xyz) / dot(u.rx.xyz, u.rx.xyz), dot(q, u.uy.xyz) / dot(u.uy.xyz, u.uy.xyz)) / z;
+    if (max(abs(uv.x), abs(uv.y)) >= 1.0) { break; }
+    let g = textureLoad(tGeo, vec2i((uv * vec2f(0.5, -0.5) + 0.5) * u.res.xy), 0).w;
+    let len = length(q);
+    let gap = len - g;
+    if (g > 0.0 && gap > 0.25 + 0.003 * len && gap < 10.0 + 0.5 * t) { return 0.0; }
+    t *= 1.3;
+  }
+  return 1.0;
+}
+
 // Sombras grabadas en la foto. El sol del vuelo (acimut 210°, altura 49°) se estimó correlando sombras simuladas
 // con píxeles oscuros; lo que ese sol no alcanzaba y además es oscuro se aclara hasta su color a plena luz.
+// La malla de 2025 se voló en varios días: su sol va por zonas, codificado en la máscara (tools/flight.py).
 const FLIGHT = vec3f(-0.3280, 0.7547, 0.5682);
-fn unshade(alb: vec3f, o: vec3f, n: vec3f, r: vec2f) -> vec3f {
+fn flightSun(p: vec2f) -> vec3f {
+  let c = clamp(vec2i(floor((p - REG_MIN) / 32.0)), vec2i(0), vec2i(1279));
+  let v = i32(textureLoad(tMask, c, 0).x * 255.0 + 0.5) - 1;
+  if (v < 0 || v > 191) { return FLIGHT; }
+  let az = radians(93.75 + 7.5 * f32(v / 8));
+  let el = radians(29.0 + 6.0 * f32(v % 8));
+  return vec3f(sin(az) * cos(el), sin(el), -cos(az) * cos(el));
+}
+fn unshade(alb: vec3f, o: vec3f, n: vec3f, r: vec2f, sun: vec3f, screen: bool) -> vec3f {
   let lum = dot(alb, vec3f(0.3, 0.6, 0.1));
   let dark = smoothstep(0.20, 0.09, lum) * smoothstep(0.012, 0.0, alb.y - max(alb.x, alb.z));   // las copas ya son oscuras de por sí
   if (dark <= 0.0) { return alb; }
-  let d = normalize(FLIGHT + (vec3f(r.x, r.y, fract(r.x + r.y)) - 0.5) * 0.05);   // difumina el desajuste entre modelo y foto
+  let d = normalize(sun + (vec3f(r.x, r.y, fract(r.x + r.y)) - 0.5) * 0.05);   // difumina el desajuste entre modelo y foto
   var lit = max(dot(n, d), 0.0);
   if (lit > 0.0) { lit *= visible(o, d, 400.0, 60); }
+  if (lit > 0.0 && screen) { lit *= meshVisible(o, d, r.x); }
   let gain = mix(1.0, min(1.25 / (0.36 + 1.18 * lit), 3.0), dark);
   let c = alb * gain;
   return mix(c, dot(c, vec3f(0.3, 0.6, 0.1)) * vec3f(1.06, 1.0, 0.90), 0.45 * clamp(gain - 1.0, 0.0, 1.0));   // quita el azul del cielo
@@ -315,11 +345,13 @@ struct FOut { @location(0) col: vec4f, @location(1) dist: f32 }
     let foot = h.t * u.cam.w;
     var s: Surf;
     var o: vec3f;
+    var town = false;   // malla de 2025 donde el LiDAR no trae edificios
     if (mesh) {
       let pix = textureLoad(tPix, vec2i(fc.xy), 0);
       s = meshSurface(p, rd, foot, geo.xyz, pix.xyz);
       o = freeOrigin(p, s.n) + s.n * (foot * 0.5 + h.t * 0.0004);
-      if (mode < 0.5 && pix.w > 0.75) { s.alb = unshade(s.alb, o, s.n, rnd(px, 4.0)); }   // solo la malla urbana: el vuelo de 2025 tuvo otro sol
+      town = pix.w < 0.75 && !inCity(p.xz);
+      if (mode < 0.5) { s.alb = unshade(s.alb, o, s.n, rnd(px, 4.0), select(flightSun(p.xz), FLIGHT, pix.w > 0.75), town); }
     } else {
       s = surface(p, rd, foot / max(-rd.y, 0.25) * 0.7, h.t - h.a);
       o = ro + rd * h.a + s.n * (select(1.6, 0.06, inCity(p.xz)) + foot * 0.5 + h.t * 0.0004);
@@ -332,6 +364,7 @@ struct FOut { @location(0) col: vec4f, @location(1) dist: f32 }
       let d = sunAt(H);
       var v = 0.0;
       if (dot(d, s.n) > 0.0) { v = visible(o, d, 9000.0, 110); }
+      if (v > 0.0 && town) { v *= meshVisible(o, d, r2.y); }
       let shade = 0.55 + 0.45 * dot(s.n, normalize(vec3f(-0.5, 0.75, 0.3)));
       col = vec3f(v, shade * mix(1.0, 0.72 + dot(s.alb, vec3f(0.5)), 0.6), fogd);
     } else {
@@ -344,6 +377,7 @@ struct FOut { @location(0) col: vec4f, @location(1) dist: f32 }
         if (nl > 0.0) {
           direct = u.sunc.xyz * u.sun.w * 3.6 * nl * cloudShadow(p);
           if (direct.x > 0.002) { direct *= visible(o, sd, 16000.0, 110); }
+          if (direct.x > 0.002 && town) { direct *= meshVisible(o, sd, r2.y); }
         }
       }
       // cielo + primer rebote: un rayo coseno por muestra
