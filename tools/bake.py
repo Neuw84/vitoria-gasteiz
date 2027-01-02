@@ -159,10 +159,25 @@ RANGE = {"< 3": 2.5, "1 - 3": 2, "3 - 5": 4, "5 - 8": 6.5, "8 - 12": 10, "12 - 1
          "12 - 18": 15, "18 - 25": 21.5, "25 - 30": 27.5, "30 - 35": 32.5}
 
 
+CONE = ("Cedrus", "Picea", "Abies", "Pinus", "Sequoia", "Sequoiadendron", "Taxodium", "Metasequoia", "Liquidambar", "Thuja",
+        "Chamaecyparis", "Calocedrus", "Pseudotsuga", "Larix", "Taxus", "Cupressocyparis")
+SLIM = ("Cupressus", "italica", "bolleana", "fastigiata", "pyramidalis", "columnaris")
+WEEP = ("Betula", "Salix")
+
+
+def habit(name):
+    """Porte del árbol según su especie: 0 redondeado, 1 columnar, 2 cónico, 3 péndulo."""
+    g, low = name.split(" ")[0].capitalize(), name.lower()
+    return 1 if g in SLIM or any(k in low for k in SLIM[1:]) else 2 if g in CONE else 3 if g in WEEP else 0
+
+
 def inventory(tree, box):
     """Añade los árboles del inventario municipal que el LiDAR no recoge (jóvenes o de copa estrecha).
 
     La altura y el diámetro de copa vienen en rangos: se toma el centro y se estampa una cúpula.
+    Guarda además trees.bin, con todos los árboles, para dibujarlos en 3D de cerca:
+    n (u32) y, por columnas, x y z (u16, ×1/8 m desde la esquina noroeste), altura (u8, ×0,2 m),
+    copa (u8, ×0,1 m) y porte (u8), ordenados por celdas de 64 m.
     """
     path = f"{RAW}/arbolado/arboladourbano26"
     if not os.path.exists(path + ".shp"):
@@ -175,11 +190,11 @@ def inventory(tree, box):
         if q["PRESENCIA"] != "SI" or not sr.shape.points or not (h or d):
             continue
         x, y = sr.shape.points[0]
-        i, j = int(x - box["x0"]), int(box["y0"] + n - y)
-        if 20 <= i < n - 20 and 20 <= j < n - 20:
-            pts.append((j, i, h or 2 + 1.1 * d, d or .55 * h))
-    j, i, h, d = np.array(pts).T
-    j, i = j.astype(int), i.astype(int)
+        x, y = x - box["x0"], box["y0"] + n - y
+        if 20 <= x < n - 20 and 20 <= y < n - 20:
+            pts.append((y, x, h or 2 + 1.1 * d, d or .55 * h, habit(q["ESPECIE"] or "")))
+    y, x, h, d, kind = np.array(pts).T
+    j, i = y.astype(int), x.astype(int)
     miss = ndi.maximum_filter(tree, 5)[j, i] < 1.8
     out = tree.copy()
     for rad in np.unique(np.ceil(d[miss] / 2)).astype(int):
@@ -191,6 +206,15 @@ def inventory(tree, box):
                 np.maximum.at(out, (j[s][ok] + dj, i[s][ok] + di), h[s][ok] * (.45 + .55 * np.sqrt(k[ok])))
     log("arbolado: %d árboles en el inventario, %d añadidos porque no están en el LiDAR; celdas con árbol %.3f → %.3f"
         % (len(j), miss.sum(), (tree > 0).mean(), (out > 0).mean()))
+    # donde el LiDAR sí ve el árbol, su altura medida vale más que el rango del inventario
+    seen = ndi.maximum_filter(tree, 5)[j, i]
+    h = np.where(miss, h, np.clip(seen, h * .6, h * 1.5))
+    o = np.lexsort((i, j // 64 * 128 + i // 64))
+    cols = [np.round(x[o] * 8).astype("<u2"), np.round(y[o] * 8).astype("<u2"), np.round(h[o] / .2).clip(1, 255).astype(np.uint8),
+            np.round(d[o] / .1).clip(1, 255).astype(np.uint8), kind[o].astype(np.uint8)]
+    with gzip.GzipFile(f"{OUT}/trees.bin", "wb", 9, mtime=0) as f:
+        f.write(np.uint32(len(o)).tobytes() + b"".join(c.tobytes() for c in cols))
+    log("trees.bin %.2f MB, portes" % (os.path.getsize(f"{OUT}/trees.bin") / 2 ** 20), np.bincount(kind.astype(int)).tolist())
     return out
 
 

@@ -325,6 +325,7 @@ struct FOut { @location(0) col: vec4f, @location(1) dist: f32 }
   var h = Hit(geo.w, geo.w, true);
   var mesh = geo.w > 0.0 && meshSpan(ro.xz, ro.xz + rd.xz * geo.w);   // caso habitual: la malla basta y el rayo principal sobra
   if (!mesh) {
+    bare = true;
     h = march(ro, rd, 0.5, select(FAR, geo.w, geo.w > 0.0), u.cam.w, 0.9, 220);
     mesh = geo.w > 0.0 && (!h.ok || inMesh(ro.xz + rd.xz * h.t));
     if (mesh) { h = Hit(geo.w, geo.w, true); }
@@ -347,13 +348,21 @@ struct FOut { @location(0) col: vec4f, @location(1) dist: f32 }
     var o: vec3f;
     var town = false;   // malla de 2025 donde el LiDAR no trae edificios
     if (mesh) {
+      bare = false;
       let pix = textureLoad(tPix, vec2i(fc.xy), 0);
       s = meshSurface(p, rd, foot, geo.xyz, pix.xyz);
       o = freeOrigin(p, s.n) + s.n * (foot * 0.5 + h.t * 0.0004);
       town = pix.w < 0.75 && !inCity(p.xz);
-      if (mode < 0.5) { s.alb = unshade(s.alb, o, s.n, rnd(px, 4.0), select(flightSun(p.xz), FLIGHT, pix.w > 0.75), town); }
+      if (pix.w > 0.19 && pix.w < 0.4) {   // hojas de un árbol 3D: toman el tono de su copa en la ortofoto, si ahí hay vegetación
+        let c = ortho(p.xz, 3.0);
+        let hi = max(c.x, max(c.y, c.z));
+        let k = 0.7 * smoothstep(0.12, 0.3, (hi - min(c.x, min(c.y, c.z))) / max(hi, 0.02)) * step(c.z, c.y);
+        s.alb = mix(s.alb, c * clamp(dot(s.alb, vec3f(0.3, 0.6, 0.1)) / 0.06, 0.45, 1.5), k);   // 0,06: luminancia media de una hoja en el atlas
+      }
+      if (mode < 0.5 && pix.w > 0.4) { s.alb = unshade(s.alb, o, s.n, rnd(px, 4.0), select(flightSun(p.xz), FLIGHT, pix.w > 0.75), town); }
     } else {
       s = surface(p, rd, foot / max(-rd.y, 0.25) * 0.7, h.t - h.a);
+      bare = false;
       o = ro + rd * h.a + s.n * (select(1.6, 0.06, inCity(p.xz)) + foot * 0.5 + h.t * 0.0004);
     }
     let r1 = rnd(px, 2.0);

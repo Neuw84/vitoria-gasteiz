@@ -1,9 +1,10 @@
 import { createRenderer, UNIFORMS } from './gpu.js';
-import { loadAll, picture } from './data.js';
+import { loadAll, picture, treeFile } from './data.js';
 import { World, sunAt, sunDir, sunTimes, LAT, CONV, ORIGIN, toLatLon } from './geo.js';
 import { forecast, interpret, hourly, skyAt, describe } from './weather.js';
 import { Camera } from './camera.js';
 import { Mesh } from './mesh.js';
+import { Trees } from './trees.js';
 
 const $ = (s) => document.querySelector(s), q = new URLSearchParams(location.search);
 const rad = Math.PI / 180, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t;
@@ -61,7 +62,7 @@ let preset = false, cam;
 for (const k of ['dist', 'yaw', 'pitch']) if (q.has(k)) { start[k] = +q.get(k); preset = true; }
 if (q.has('e')) { [start.x, start.z] = at(+q.get('e'), +q.get('n')); preset = true; }
 const FOV = 42 * rad;
-let W, R, mesh, view, n = 0, idx = 0, last = 0, prevView = null, moving = true, stillAt = 0, dirty = true, scale = 0.55, cost = 0, over = 0;
+let W, R, mesh, trees = null, view, n = 0, idx = 0, last = 0, prevView = null, moving = true, stillAt = 0, dirty = true, scale = 0.55, cost = 0, over = 0;
 let slow = false, canvasK = 0, canvasAt = 0;
 const cloudMap = { baked: '', seen: '', at: 0 };   // mapa de sombras de nubes: qué datos tiene, cuáles se vieron por última vez y cuándo cambiaron   // GPU modesta: 30 fps con más resolución; y lienzo ajustado a lo que se llega a calcular
 
@@ -129,7 +130,15 @@ function draw(ts) {
   const turned = keys(dt) | cam.step(dt);
   const live = S.playing;
   view = buildView();
-  const swap = mesh.update(view, innerHeight * Math.min(devicePixelRatio || 1, 1.5));   // teselas nuevas: se vuelve a acumular sin bajar la resolución
+  let swap = mesh.update(view, innerHeight * Math.min(devicePixelRatio || 1, 1.5));   // teselas nuevas: se vuelve a acumular sin bajar la resolución
+  let wood = [];   // árboles 3D junto a la cámara
+  if (trees) {
+    const m = trees.update(view.p, touch ? 60 : 100, +(q.get('arboles') ?? (touch ? 0 : 120)));
+    if (m) R.treeMask(m);
+    wood = trees.list(view.p, view.f, R);
+    if (m || wood.length !== trees.drawn) swap = true;
+    trees.drawn = wood.length;
+  }
   syncOrtho();
   if (turned || live || dirty) { moving = true; stillAt = ts; n = 0; } else if (moving && ts - stillAt > 90) { moving = false; n = 0; } else if (swap) n = 0;
   if (!moving && n >= MAX_STILL) return;
@@ -162,6 +171,7 @@ function draw(ts) {
     Math.cos(sun.dec), Math.sin(LAT * rad), Math.cos(LAT * rad), CONV,
     S.cover < .02 ? 0 : S.cover, lerp(1750, 1500, S.cover), lerp(900, 2600, clamp(S.sky.tall + S.cover * .15, 0, 1)), lerp(.026, .034, S.cover) * (1 + S.sky.rain),
     S.wind[0], S.wind[1], S.sky.cirrus, 1, ...L.grey, moving ? (touch ? 26 : 40) : (touch ? 52 : 84),
+    ...(trees ? trees.tr : [0, 0, 0, 0]),
   ]);
   // cuántas muestras previas se conservan: pocas en movimiento, todas en reposo
   U[31] = dirty && !turned ? 2 : moving ? (live ? 7 : 12) : n === 0 ? 2 : 400;
@@ -175,12 +185,12 @@ function draw(ts) {
   UC.set(U); UC[40 + 4] = cw; UC[41 + 4] = ch; UC[3] = 2 * v.ty / ch;
   UC[63] = prevView ? (moving ? .14 : n === 0 ? .4 : 1 / (n + 1.5)) : 1;
   UD.set([S.mode, L.exposure, 0, T.hours, R.canvas.width, R.canvas.height, moving ? 1 : 0, 0]);
-  R.frame({ u: U, uc: UC, ud: UD, i: idx, w, h, cw, ch, shadow, tiles: mesh.list.map((k) => ({ tile: k.tile, kind: k.m ? 2 : 1, o: k.o.map((c, i) => c - v.p[i]) })).sort((a, b) => Math.hypot(...a.o) - Math.hypot(...b.o)) });   // de cerca a lejos: la GPU descarta pronto lo tapado
+  R.frame({ u: U, uc: UC, ud: UD, i: idx, w, h, cw, ch, shadow, tiles: mesh.list.map((k) => ({ tile: k.tile, kind: k.m ? 2 : 1, o: k.o.map((c, i) => c - v.p[i]) })).concat(wood).sort((a, b) => Math.hypot(...a.o) - Math.hypot(...b.o)) });   // de cerca a lejos: la GPU descarta pronto lo tapado
   if (R.ms) cost = lerp(cost || R.ms / (w * h), R.ms / (w * h) * (moving ? 1 : .8), .15);
   idx ^= 1; frameNo++; n++; prevView = v; dirty = false;
   overlay(ts);
   if (frameNo % 20 === 0) $('#stats').textContent = `${R.kind} · ${w}×${h} · ${R.ms.toFixed(0)} ms · ${moving ? 'en movimiento' : n + ' muestras'}${slow ? ' · 30 fps' : ''}${mesh.on ? ` · ${mesh.list.length} teselas 3D, ${(mesh.down / 1e6).toFixed(0)} MB` : ''}${saver ? ' · ahorro de memoria' : ''}`;
-  window.__map = { slow, canvasK, scale, still, frameNo, n, moving, kind: R.kind, ms: R.ms, w, h, tiles: mesh.list.length, loading: mesh.loading, levels: mesh.list.map((k) => k.lv).join(''), tol: mesh.tol, mem: mesh.bytes / 2 ** 20, budget: mesh.budget / 2 ** 20, saver, down: mesh.down };
+  window.__map = { slow, canvasK, scale, still, frameNo, n, moving, kind: R.kind, ms: R.ms, w, h, tiles: mesh.list.length, trees: trees?.drawn ?? 0, loading: mesh.loading, levels: mesh.list.map((k) => k.lv).join(''), tol: mesh.tol, mem: mesh.bytes / 2 ** 20, budget: mesh.budget / 2 ** 20, saver, down: mesh.down };
 }
 
 /** En el móvil, la ortofoto grande solo se carga si no están las fotos 3D que la tapan (ahorra unos 65 MB de GPU). */
@@ -429,7 +439,7 @@ function bindUI() {
     labels.push({ el, cls: p.cls, pos: [p.p[0], top + (p.cls ? 14 : 6), p.p[1]], vis: false, w: el.offsetWidth });
   }
   addEventListener('resize', resize);
-  document.addEventListener('visibilitychange', () => { dirty = true; if (document.hidden) { mem.set('abierto', null); mesh.release(); } else mem.set('abierto', 1); });   // en segundo plano cerrar es normal
+  document.addEventListener('visibilitychange', () => { dirty = true; if (document.hidden) { mem.set('abierto', null); mesh.release(); trees?.release(R); } else mem.set('abierto', 1); });   // en segundo plano cerrar es normal
 }
 function resize() {
   const k = Math.min(devicePixelRatio || 1, 2), kv = canvasK ||= k;
@@ -453,6 +463,7 @@ try {
   await R.upload(data); R.data = { sdfN: data.sdfN };
   mesh.mask = data.mask;
   W = new World(data);   // se queda solo con lo que consulta la CPU
+  if (!R.noMesh && !saver && q.get('arboles') !== '0') treeFile().then((b) => { trees = new Trees(b, W); dirty = true; }).catch(() => {});   // sin ellos queda la malla
   for (const k in data) data[k] = null;
   cam = new Camera(W, start, calm);
   bindUI(); syncSky(); setMode(S.mode); resize(); syncTime();
