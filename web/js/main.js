@@ -133,7 +133,7 @@ function draw(ts) {
   let swap = mesh.update(view, innerHeight * Math.min(devicePixelRatio || 1, 1.5));   // teselas nuevas: se vuelve a acumular sin bajar la resolución
   let wood = [];   // árboles 3D junto a la cámara
   if (trees) {
-    const m = trees.update(view.p, touch ? 60 : 100, +(q.get('arboles') ?? (touch ? 0 : 250)));
+    const m = trees.update(view.p, touch ? 60 : 100, +q.get('arboles'));
     if (m) R.treeMask(m);
     wood = trees.list(view.p, view.f, R);
     if (m || wood.length !== trees.drawn) swap = true;
@@ -463,7 +463,7 @@ try {
   await R.upload(data); R.data = { sdfN: data.sdfN };
   mesh.mask = data.mask;
   W = new World(data);   // se queda solo con lo que consulta la CPU
-  if (!R.noMesh && !saver && q.get('arboles') !== '0') treeFile().then((b) => { trees = new Trees(b, W); dirty = true; }).catch(() => {});   // sin ellos queda la malla
+  if (!R.noMesh && !saver && +q.get('arboles') > 0) treeFile().then((b) => { trees = new Trees(b, W); dirty = true; }).catch(() => {});   // sin ellos queda la malla
   for (const k in data) data[k] = null;
   cam = new Camera(W, start, calm);
   bindUI(); syncSky(); setMode(S.mode); resize(); syncTime();
