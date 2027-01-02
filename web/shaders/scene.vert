@@ -65,19 +65,19 @@ vec2 hash2_(vec2 p_7) {
 
 vec3 basis(vec3 n_1, vec3 d_2) {
     float s_5 = ((n_1.z < 0.0) ? -1.0 : 1.0);
-    float a_2 = (-1.0 / (s_5 + n_1.z));
-    float b_2 = ((n_1.x * n_1.y) * a_2);
-    return (((d_2.x * vec3((1.0 + (((s_5 * n_1.x) * n_1.x) * a_2)), (s_5 * b_2), (-(s_5) * n_1.x))) + (d_2.y * vec3(b_2, (s_5 + ((n_1.y * n_1.y) * a_2)), -(n_1.y)))) + (d_2.z * n_1));
+    float a_3 = (-1.0 / (s_5 + n_1.z));
+    float b_3 = ((n_1.x * n_1.y) * a_3);
+    return (((d_2.x * vec3((1.0 + (((s_5 * n_1.x) * n_1.x) * a_3)), (s_5 * b_3), (-(s_5) * n_1.x))) + (d_2.y * vec3(b_3, (s_5 + ((n_1.y * n_1.y) * a_3)), -(n_1.y)))) + (d_2.z * n_1));
 }
 
 float vnoise(vec2 p_8) {
-    vec2 i_4 = floor(p_8);
+    vec2 i_5 = floor(p_8);
     vec2 f = fract(p_8);
     vec2 w = ((f * f) * (vec2(3.0) - (2.0 * f)));
-    vec2 _e10 = hash2_(i_4);
-    vec2 _e16 = hash2_((i_4 + vec2(1.0, 0.0)));
-    vec2 _e24 = hash2_((i_4 + vec2(0.0, 1.0)));
-    vec2 _e30 = hash2_((i_4 + vec2(1.0, 1.0)));
+    vec2 _e10 = hash2_(i_5);
+    vec2 _e16 = hash2_((i_5 + vec2(1.0, 0.0)));
+    vec2 _e24 = hash2_((i_5 + vec2(0.0, 1.0)));
+    vec2 _e30 = hash2_((i_5 + vec2(1.0, 1.0)));
     return mix(mix(_e10.x, _e16.x, w.x), mix(_e24.x, _e30.x, w.x), w.y);
 }
 
@@ -90,17 +90,17 @@ vec3 yearColor(float y) {
         return vec3(0.35);
     }
     float t_1 = (clamp(((y - 90.0) / 130.0), 0.0, 1.0) * 5.0);
-    vec3 a_3 = vec3(0.36, 0.03, 0.1);
-    vec3 b_3 = vec3(0.78, 0.16, 0.08);
+    vec3 a_4 = vec3(0.36, 0.03, 0.1);
+    vec3 b_4 = vec3(0.78, 0.16, 0.08);
     vec3 c_3 = vec3(0.95, 0.52, 0.1);
     vec3 d_7 = vec3(0.9, 0.82, 0.42);
     vec3 e = vec3(0.2, 0.58, 0.6);
     vec3 f_1 = vec3(0.07, 0.2, 0.55);
     if ((t_1 < 1.0)) {
-        return mix(a_3, b_3, t_1);
+        return mix(a_4, b_4, t_1);
     }
     if ((t_1 < 2.0)) {
-        return mix(b_3, c_3, (t_1 - 1.0));
+        return mix(b_4, c_3, (t_1 - 1.0));
     }
     if ((t_1 < 3.0)) {
         return mix(c_3, d_7, (t_1 - 2.0));

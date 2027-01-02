@@ -106,7 +106,8 @@ fn height(p: vec2f) -> f32 {
 struct Hit { t: f32, a: f32, ok: bool }   // t = punto de impacto, a = último punto libre
 
 // Recorre la pirámide de máximos: sube de nivel en el vacío, baja al acercarse a algo.
-fn march(ro: vec3f, rd0: vec3f, t0: f32, tmax0: f32, lod: f32, iters: i32) -> Hit {
+// `near` es el paso mínimo en la ciudad: 0,9 m para lo que se ve y las sombras, más largo para la luz rebotada.
+fn march(ro: vec3f, rd0: vec3f, t0: f32, tmax0: f32, lod: f32, near: f32, iters: i32) -> Hit {
   var rd = rd0;
   if (abs(rd.x) < 1e-6) { rd.x = 1e-6; }
   if (abs(rd.z) < 1e-6) { rd.z = 1e-6; }
@@ -129,7 +130,7 @@ fn march(ro: vec3f, rd0: vec3f, t0: f32, tmax0: f32, lod: f32, iters: i32) -> Hi
   let cf = max(c1, c2);
   let cityIn = max(cn.x, cn.y);
   let cityHit = cityIn < min(cf.x, cf.y);
-  var lvl = 3;
+  var lvl = select(3, 0, t0 < 0.1);   // un rayo que nace en una superficie empieza por la hoja
   for (var i = 0; i < iters; i++) {
     if (t >= tmax) { break; }
     let q = ro.xz + rd.xz * t + nudge * (1.0 + t * 1e-4);
@@ -151,7 +152,7 @@ fn march(ro: vec3f, rd0: vec3f, t0: f32, tmax0: f32, lod: f32, iters: i32) -> Hi
     if (rd.y < 0.0 && y0 > hm) { t = max(t, (hm - ro.y) / rd.y); }   // descenso directo al techo de la celda
     if (lvl > 0) { lvl = max(lvl - select(1, 2, lvl > 3), 0); continue; }
     // hoja: muestreo fino del tramo y bisección
-    let px = max(t * lod, select(4.0, 0.9, city));
+    let px = max(t * lod, select(4.0, near, city));
     let n = clamp(ceil((te - t) * length(rd.xz) / px), 1.0, 7.0);
     let dt = (te - t) / n;
     var a = t;
@@ -175,7 +176,7 @@ fn march(ro: vec3f, rd0: vec3f, t0: f32, tmax0: f32, lod: f32, iters: i32) -> Hi
 }
 
 fn visible(p: vec3f, d: vec3f, far: f32, iters: i32) -> f32 {
-  return select(1.0, 0.0, march(p, d, 0.05, far, 0.0015, iters).ok);
+  return select(1.0, 0.0, march(p, d, 0.05, far, 0.0015, 0.9, iters).ok);
 }
 
 // ---------------------------------------------------------------- azar y muestreo

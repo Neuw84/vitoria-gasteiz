@@ -182,6 +182,37 @@ fn inMesh(p: vec2f) -> bool {
   return min(c.x, c.y) >= 0 && max(c.x, c.y) < 512 && textureLoad(tMask, c, 0).x > 0.5;
 }
 
+// ¿Está cubierto por la malla todo el tramo a-b? Entonces el campo de alturas no puede tapar nada que la malla no tape.
+fn meshSpan(a: vec2f, b: vec2f) -> bool {
+  for (var i = 0.0; i < 8.5; i += 1.0) { if (!inMesh(mix(a, b, i / 8.0))) { return false; } }
+  return true;
+}
+
+// Historial con filtro Catmull-Rom de 5 muestras (Jimenez): reproyectar con bilineal emborrona más en cada fotograma.
+fn history(uv: vec2f) -> vec4f {
+  let size = vec2f(textureDimensions(tHist, 0));
+  let sp = uv * size;
+  let tc = floor(sp - 0.5) + 0.5;
+  let f = sp - tc;
+  let w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+  let w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+  let w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+  let w3 = f * f * (-0.5 + 0.5 * f);
+  let w12 = w1 + w2;
+  let p0 = (tc - 1.0) / size;
+  let p3 = (tc + 2.0) / size;
+  let p12 = (tc + w2 / w12) / size;
+  let c = textureSampleLevel(tHist, sLin, p12, 0.0);
+  let a0 = textureSampleLevel(tHist, sLin, vec2f(p12.x, p0.y), 0.0).xyz;
+  let a1 = textureSampleLevel(tHist, sLin, vec2f(p0.x, p12.y), 0.0).xyz;
+  let a2 = textureSampleLevel(tHist, sLin, vec2f(p3.x, p12.y), 0.0).xyz;
+  let a3 = textureSampleLevel(tHist, sLin, vec2f(p12.x, p3.y), 0.0).xyz;
+  let s = (c.xyz * (w12.x * w12.y) + a0 * (w12.x * w0.y) + a1 * (w0.x * w12.y) + a2 * (w3.x * w12.y) + a3 * (w12.x * w3.y))
+    / (w12.x * w12.y + w12.x * w0.y + w0.x * w12.y + w3.x * w12.y + w12.x * w3.y);
+  // acotado al entorno: sin esto los lóbulos negativos se realimentan y oscurecen las sombras
+  return vec4f(clamp(s, min(c.xyz, min(min(a0, a1), min(a2, a3))), max(c.xyz, max(max(a0, a1), max(a2, a3)))), c.w);
+}
+
 // Sombras grabadas en la foto. El sol del vuelo (acimut 210°, altura 49°) se estimó correlando sombras simuladas
 // con píxeles oscuros; lo que ese sol no alcanzaba y además es oscuro se aclara hasta su color a plena luz.
 const FLIGHT = vec3f(-0.3280, 0.7547, 0.5682);
@@ -261,9 +292,13 @@ struct FOut { @location(0) col: vec4f, @location(1) dist: f32 }
   let rd = normalize(u.fw.xyz + uv.x * u.rx.xyz + uv.y * u.uy.xyz);
   let mode = u.rx.w;
   let geo = textureLoad(tGeo, vec2i(fc.xy), 0);
-  var h = march(ro, rd, 0.5, select(FAR, geo.w, geo.w > 0.0), u.cam.w, 220);
-  let mesh = geo.w > 0.0 && (!h.ok || inMesh(ro.xz + rd.xz * h.t));
-  if (mesh) { h = Hit(geo.w, geo.w, true); }
+  var h = Hit(geo.w, geo.w, true);
+  var mesh = geo.w > 0.0 && meshSpan(ro.xz, ro.xz + rd.xz * geo.w);   // caso habitual: la malla basta y el rayo principal sobra
+  if (!mesh) {
+    h = march(ro, rd, 0.5, select(FAR, geo.w, geo.w > 0.0), u.cam.w, 0.9, 220);
+    mesh = geo.w > 0.0 && (!h.ok || inMesh(ro.xz + rd.xz * h.t));
+    if (mesh) { h = Hit(geo.w, geo.w, true); }
+  }
   var col: vec3f;
   let p = ro + rd * h.t;
   let fogd = exp(-h.t * u.amb.w * exp(-max(0.5 * (ro.y + p.y) - 520.0, 0.0) / 900.0));
@@ -315,7 +350,7 @@ struct FOut { @location(0) col: vec4f, @location(1) dist: f32 }
       let sr = sqrt(r2.x);
       let gd = basis(s.n, vec3f(sr * cos(ph), sr * sin(ph), sqrt(max(1.0 - r2.x, 0.0))));
       var ind: vec3f;
-      let gh = march(o, gd, 0.05, 260.0, 0.02, 40);
+      let gh = march(o, gd, 0.05, 260.0, 0.02, 2.0, 40);
       if (gh.ok) {
         let gp = o + gd * gh.t;
         ind = min(ortho(gp.xz, 8.0), vec3f(0.35)) * (u.sunc.xyz * u.sun.w * 0.9 * max(u.sun.y + 0.15, 0.0) + u.amb.xyz * 0.5);
@@ -336,7 +371,8 @@ struct FOut { @location(0) col: vec4f, @location(1) dist: f32 }
       }
       // perspectiva aérea; la parte directa la recortan las nubes (rayos crepusculares)
       let air = sky(normalize(vec3f(rd.x, 0.03, rd.z))) * 0.85;
-      let sh = cloudShadow(ro + rd * (h.t * r2.x), u.sun.xyz);
+      var sh = 1.0;
+      if (fogd < 0.985) { sh = cloudShadow(ro + rd * (h.t * r2.x), u.sun.xyz); }   // de cerca la bruma no llega al 1,5 %: no merece el rayo
       col = mix(mix(u.cl3.xyz * 0.55, air, mix(0.45, 1.0, sh) * (1.0 - 0.6 * u.cl.x * u.cl.x)), col, fogd);
     }
   }
@@ -359,7 +395,7 @@ struct FOut { @location(0) col: vec4f, @location(1) dist: f32 }
       // deshace el jitter para no desplazar el historial
       let huv = vec2f(q.x, -q.y) * 0.5 + 0.5 + (0.5 - j) / u.res.xy;
       if (z > 0.0 && max(abs(q.x), abs(q.y)) < 1.0) {
-        let hv = textureSampleLevel(tHist, sLin, huv, 0.0);
+        let hv = history(huv);
         let ht = textureSampleLevel(tHistT, sLin, huv, 0.0).x;
         let dist = select(FAR, length(d), h.ok);
         if (abs(ht - dist) < 1.5 + dist * 0.03) { hist = hv.xyz; n = hv.w; }
