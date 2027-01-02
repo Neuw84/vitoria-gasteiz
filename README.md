@@ -24,7 +24,7 @@ Para publicarlo en GitHub Pages, lleva el código a `main` y elige *Settings →
 
 ## Límites
 
-La malla urbana cubre 57 km²; en el resto del mapa se usa la de 2025, con menos detalle y sin corregir las sombras del día del vuelo. Si el servicio falla se ve el modelo LiDAR, con fachadas procedurales. Las sombras se calculan con el LiDAR, así que pueden desviarse alrededor de un metro de la malla. Las horas de sol suponen cielo despejado. El LiDAR es anterior a algunos edificios recientes; ahí se usa la altura del Catastro.
+La malla urbana cubre 57 km²; en el resto del mapa se usa la de 2025, con menos detalle. En los pueblos, las sombras de los edificios se calculan sobre lo que se ve en pantalla, así que pueden faltar las de lo que queda fuera de la vista. Si el servicio falla se ve el modelo LiDAR, con fachadas procedurales. Las sombras se calculan con el LiDAR, así que pueden desviarse alrededor de un metro de la malla. Las horas de sol suponen cielo despejado. El LiDAR es anterior a algunos edificios recientes; ahí se usa la altura del Catastro.
 
 ## Licencias
 

@@ -32,6 +32,7 @@ pip install -r requirements.txt            # solo para regenerar datos (~0,8 GB,
 python tools/download.py raw bta && python tools/bake.py raw bta web/data
 python tools/orto.py raw web/data && python tools/bake_noise.py web/data
 python tools/mesh.py web/data              # solo la máscara de cobertura de las mallas 3D
+python tools/flight.py raw tools/sol_2025.json   # solo si cambia la malla de 2025: sol de su vuelo por zonas (15 min)
 ```
 
 Parámetros de URL para depurar: `gpu=webgl2`, `q=hd|lite`, `d=AAAA-MM-DD`, `t=minutos`, `cover=0..1`, `mode=0|1|2`, `malla=0|1`, `mb` (límite de la malla), `ahorro=0|1|2`, `path`, `dist`, `yaw`, `pitch`, `e`/`n` (UTM), `scale` (resolución fija), `muestras` (detiene la acumulación). `window.__map` expone el estado del render.
@@ -70,10 +71,11 @@ La atribución es obligatoria y debe seguir visible en el menú de la aplicació
 **Malla fotogramétrica** (`mesh.js`, `mesh.wgsl`). Es la excepción a lo anterior: un pase previo rasteriza las teselas a un G-buffer (foto, normal, distancia) con el mismo jitter que los rayos, y `scene.wgsl` lo usa como impacto primario. Si todo el tramo del rayo cae dentro de la cobertura (`meshSpan`), ni se traza el rayo principal contra el LiDAR. Sol, sombras, cielo y rebote se siguen trazando contra el campo de alturas LiDAR; `freeOrigin` saca el origen del rayo de ese campo, que difiere ~1 m de la malla.
 - *Detalle:* error geométrico proyectado en pantalla, reemplazo padre→hijos, descarte por frustum, una tesela demasiado basta cede el sitio al modelo LiDAR, y límite de memoria (ver «Memoria»).
 - *Dos mallas:* la urbana de Vitoria 2026 (57 km², ~4 cm por téxel, coordenadas UTM en la extensión `ESRI_crs`) y la de toda Euskadi 2025 (~17 cm, el resto del mapa). La de 2025 viene en geocéntricas con una matriz por nodo: `readNode` acumula las matrices y `readGlb` pasa cada vértice a UTM (`fromEcef` en `geo.js`). Sus cotas son elipsoidales: `geoid` resta la ondulación, un plano ajustado con seis zonas llanas.
-- *Cobertura:* `data/malla.png` (celdas de 32 m sobre toda la región): 255 = malla urbana, 128 = solo la de 2025. Donde manda la urbana, los nodos de 2025 no se piden y a sus teselas se les quitan los triángulos. Fuera de la máscara, o si el servicio falla, se ve el modelo LiDAR con fachadas procedurales.
+- *Cobertura:* `data/malla.png` (celdas de 32 m sobre toda la región): 255 = malla urbana; de 1 a 192 = solo la de 2025, y el valor codifica el sol de su vuelo. Donde manda la urbana, los nodos de 2025 no se piden y a sus teselas se les quitan los triángulos. Fuera de la máscara, o si el servicio falla, se ve el modelo LiDAR con fachadas procedurales.
 - *Huecos:* si un padre no sirve (sin cargar o demasiado basto) se dibujan los hijos que haya y el modelo LiDAR rellena el resto, píxel a píxel.
 - *Altura:* la urbana se baja 0,45 m (desfase mediano con el LiDAR en zonas llanas).
-- *Sombras de la foto:* solo en la malla urbana, `unshade` lanza un rayo al sol del vuelo (acimut 210°, altura 49°; correlación de −0,25 a −0,56 en cinco zonas) y aclara lo que quedó en sombra.
+- *Sombras de la foto:* `unshade` lanza un rayo al sol del vuelo y aclara lo que quedó en sombra. En la malla urbana ese sol es fijo (acimut 210°, altura 49°; correlación de −0,25 a −0,56 en cinco zonas). La de 2025 se voló en varios días: `tools/flight.py` lo estima en 768 teselas y guarda una rejilla de 640 m (`tools/sol_2025.json`; dejando una fuera, error mediano de 5° en acimut y 3° en altura) que va en la máscara (`flightSun`).
+- *Sombras en los pueblos:* fuera del cuadrado LiDAR de la ciudad el campo de alturas no tiene edificios. Ahí, para la malla de 2025, el sol (el actual y el del vuelo) se comprueba además contra la propia malla en espacio de pantalla (`meshVisible`, 16 lecturas del G-buffer, hasta 40 m). Solo ve lo que está en pantalla.
 
 **Memoria.** En un móvil, pasarse hace que el sistema cierre la pestaña sin avisar.
 - *Carga:* las capas se descomprimen fila a fila (`rows` en `data.js`), sin copias enteras, y suben a la GPU de una en una. Quien añada capas debe seguir ese patrón.

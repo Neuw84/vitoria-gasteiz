@@ -4,9 +4,11 @@ uso: python tools/mesh.py web/data
 
 Las mallas no se guardan: el navegador las pide por teselas (web/js/mesh.js). Aquí solo se
 calcula qué celdas de 32 m cubren, para que el relieve LiDAR no asome por delante de ellas:
-255 = malla urbana de Vitoria 2026, 128 = solo la malla de toda Euskadi de 2025.
+255 = malla urbana de Vitoria 2026; de 1 a 192 = solo la malla de toda Euskadi de 2025, y el valor
+codifica el sol de su vuelo en esa zona (tools/flight.py → tools/sol_2025.json), que `unshade` necesita.
 """
 import json
+import os
 import struct
 import sys
 import time
@@ -125,7 +127,11 @@ def main(out):
     m26 = binary_erosion(binary_fill_holes(paint(city, lambda p, o, _: (p[:, 0] + o[0], p[:, 1] + o[1]))))   # solo celdas cubiertas por entero
     rest = level_ecef(json.loads(get(ALL))["root"], ALL, np.eye(4), "L7")
     m25 = binary_erosion(binary_closing(paint(rest, ecef), border_value=1), iterations=2)   # sin rellenar huecos: Treviño lo es
-    Image.fromarray(np.where(m26, 255, np.where(m25, 128, 0)).astype("uint8")).save(f"{out}/malla.png", optimize=True)
+    sun = json.load(open(os.path.join(os.path.dirname(__file__), "sol_2025.json")))
+    az = np.clip((np.array(sun["acimut"]) - 90) // 7.5, 0, 23).astype(int)   # 24 acimutes de 7,5° desde el este
+    el = np.clip((np.array(sun["altura"]) - 26) // 6, 0, 7).astype(int)      # 8 alturas de 6° desde 26°
+    code = np.kron(1 + az * 8 + el, np.ones((SIZE // len(az),) * 2, int))
+    Image.fromarray(np.where(m26, 255, np.where(m25, code, 0)).astype("uint8")).save(f"{out}/malla.png", optimize=True)
     print(f"{len(city)} + {len(rest)} teselas; {m26.sum() * CELL**2 / 1e6:.1f} km² de malla urbana y {(m25 & ~m26).sum() * CELL**2 / 1e6:.1f} km² más de la de 2025")
 
 
