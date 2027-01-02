@@ -21,6 +21,7 @@ struct Uniforms {
   cl: vec4f,    // nubes: cobertura 0-1, cota de la base, espesor, extinción (1/m)
   cl2: vec4f,   // desplazamiento por viento x,z, cirros 0-1, mezcla temporal del pase de nubes
   cl3: vec4f,   // luz difusa bajo cubierto rgb, pasos de la marcha
+  tr: vec4f,    // máscara de árboles 3D: esquina x,z, cota de referencia, lado en metros (0 = sin árboles)
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -40,7 +41,8 @@ struct Uniforms {
 @group(0) @binding(14) var tPix: texture_2d<f32>;        // malla 3D rasterizada: foto
 @group(0) @binding(15) var tGeo: texture_2d<f32>;        // normal y distancia (0 = sin malla)
 @group(0) @binding(16) var tMask: texture_2d<f32>;       // celdas de 32 m cubiertas por las mallas (1 = urbana, 0,5 = solo la de 2025)
-@group(0) @binding(17) var tShadow: texture_2d<f32>;     // sombra de las nubes (ver shadowBox)
+@group(0) @binding(17) var tShadow: texture_2d<f32>;
+@group(0) @binding(18) var tTree: texture_2d<f32>;       // copas de los árboles 3D junto a la cámara: r = 0,5 + distancia al borde / 8 m, g = cota del terreno     // sombra de las nubes (ver shadowBox)
 
 const CITY_HALF = 4096.0;
 const REG_MIN = vec2f(-20096.0, -22864.0);   // esquina noroeste de la región respecto al centro
@@ -87,9 +89,17 @@ fn sdf(p: vec2f) -> f32 {  // metros, positivo dentro del edificio
   return (textureSampleLevel(tSdf, sLin, (p + CITY_HALF) / 8192.0, 0.0).x - 128.0 / 255.0) * SDF_K;
 }
 
+// Los árboles que se dibujan en 3D dejan de contar en el campo de alturas para el rayo de la vista (`bare`);
+// para las sombras siguen ahí.
+var<private> bare: bool = false;
+fn crown(p: vec2f) -> bool {
+  let uv = (p - u.tr.xy) / max(u.tr.w, 1.0);
+  return bare && u.tr.w > 0.0 && min(uv.x, uv.y) > 0.0 && max(uv.x, uv.y) < 1.0 && textureSampleLevel(tTree, sLin, uv, 0.0).x > 0.5;
+}
+
 fn objAt(p: vec2f) -> vec2f {
   let uv = (p + CITY_HALF) / 8192.0;
-  return vec2f(textureSampleLevel(tRoof, sLin, uv, 0.0).x, textureSampleLevel(tObj, sLin, uv, 0.0).y * QTREE);
+  return vec2f(textureSampleLevel(tRoof, sLin, uv, 0.0).x, select(textureSampleLevel(tObj, sLin, uv, 0.0).y * QTREE, 0.0, crown(p)));
 }
 
 fn height(p: vec2f) -> f32 {
@@ -97,7 +107,7 @@ fn height(p: vec2f) -> f32 {
   if (inCity(p)) {
     let uv = (p + CITY_HALF) / 8192.0;
     if (sdf(p) > 0.0) { return g + textureSampleLevel(tRoof, sLin, uv, 0.0).x; }
-    return g + textureSampleLevel(tObj, sLin, uv, 0.0).y * QTREE;
+    return g + select(textureSampleLevel(tObj, sLin, uv, 0.0).y * QTREE, 0.0, crown(p));
   }
   return g + textureSampleLevel(tCov, sLin, (p - REG_MIN) / REG_SIZE, 0.0).x * QTREE;
 }
