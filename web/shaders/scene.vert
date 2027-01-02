@@ -51,9 +51,9 @@ bool inCity(vec2 p) {
     return (max(abs(p.x), abs(p.y)) < 4096.0);
 }
 
-vec2 hash2_(vec2 p_8) {
+vec2 hash2_(vec2 p_10) {
     vec3 q_1 = vec3(0.0);
-    q_1 = fract((vec3(p_8.xyx) * vec3(0.1031, 0.103, 0.0973)));
+    q_1 = fract((vec3(p_10.xyx) * vec3(0.1031, 0.103, 0.0973)));
     vec3 _e10 = q_1;
     vec3 _e11 = q_1;
     vec3 _e12 = q_1;
@@ -71,9 +71,9 @@ vec3 basis(vec3 n_1, vec3 d_2) {
     return (((d_2.x * vec3((1.0 + (((s_5 * n_1.x) * n_1.x) * a_3)), (s_5 * b_3), (-(s_5) * n_1.x))) + (d_2.y * vec3(b_3, (s_5 + ((n_1.y * n_1.y) * a_3)), -(n_1.y)))) + (d_2.z * n_1));
 }
 
-float vnoise(vec2 p_9) {
-    vec2 i_6 = floor(p_9);
-    vec2 f = fract(p_9);
+float vnoise(vec2 p_11) {
+    vec2 i_6 = floor(p_11);
+    vec2 f = fract(p_11);
     vec2 w = ((f * f) * (vec2(3.0) - (2.0 * f)));
     vec2 _e10 = hash2_(i_6);
     vec2 _e16 = hash2_((i_6 + vec2(1.0, 0.0)));

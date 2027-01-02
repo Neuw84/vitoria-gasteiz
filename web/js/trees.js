@@ -11,13 +11,14 @@ const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a
 export const H0 = 10, D0 = 7;
 /** Ventana de la máscara: N téxeles de 1 m, centrada cada STEP metros. */
 export const N = 256, STEP = 16;
+const EDGE = STEP * .71;   // lo que puede separarse la cámara del centro de la ventana
 
 // shape: radio relativo de la copa según la altura t ∈ [0,1] dentro de ella. Orden: como `habit` en tools/bake.py.
 export const HABITS = [
-  { name: 'redondeado', base: .28, trunk: .72, shape: (t) => Math.sqrt(Math.max(0, 1 - (2 * t - .95) ** 2)), ang: [75, 18], rise: .25, n1: 26, n2: 7, leaf: .85, k: 4, twist: .12, green: '#56602c', bark: '#5c4f42' },
-  { name: 'columnar', base: .12, trunk: 1, shape: (t) => .9 * Math.sin(Math.PI * Math.min(1, t * .85 + .12)) ** .6, ang: [28, 12], rise: .55, n1: 34, n2: 5, leaf: .6, k: 4, twist: .05, green: '#5a6630', bark: '#8b8b80' },
+  { name: 'redondeado', base: .28, trunk: .72, shape: (t) => Math.sqrt(Math.max(0, 1 - (2 * t - .95) ** 2)), ang: [75, 18], rise: .25, n1: 26, n2: 7, leaf: .85, k: 4, twist: .12, green: '#515f2b', bark: '#5c4f42' },
+  { name: 'columnar', base: .12, trunk: 1, shape: (t) => .9 * Math.sin(Math.PI * Math.min(1, t * .85 + .12)) ** .6, ang: [28, 12], rise: .55, n1: 34, n2: 5, leaf: .6, k: 4, twist: .05, green: '#57652f', bark: '#8b8b80' },
   { name: 'cónico', base: .10, trunk: 1, shape: (t) => 1.02 - t, ang: [95, 55], rise: -.05, n1: 40, n2: 8, leaf: .7, k: 4, twist: .04, flat: 1, green: '#33472b', bark: '#4f4137' },
-  { name: 'péndulo', base: .30, trunk: .85, shape: (t) => .9 * Math.sqrt(Math.max(0, 1 - (1.7 * t - .6) ** 2)) + .1, ang: [55, 20], rise: .3, fall: .75, n1: 20, n2: 7, leaf: .5, k: 3, twist: .10, green: '#6a7434', bark: '#cdcabe' },
+  { name: 'péndulo', base: .30, trunk: .85, shape: (t) => .9 * Math.sqrt(Math.max(0, 1 - (1.7 * t - .6) ** 2)) + .1, ang: [55, 20], rise: .3, fall: .75, n1: 20, n2: 7, leaf: .5, k: 3, twist: .10, green: '#667232', bark: '#cdcabe' },
 ];
 
 /**
@@ -100,21 +101,22 @@ export function tree(habit, seed, detail = 1) {
     for (let c = 0; c < 3; c++) { D.setFloat32(i * 20 + c * 4, out[k + c] * fit[c], true); D.setInt8(i * 20 + 16 + c, q(out[k + 5 + c])); }
     D.setUint16(i * 20 + 12, out[k + 3] * 65535, true); D.setUint16(i * 20 + 14, out[k + 4] * 65535, true); D.setInt8(i * 20 + 19, q(out[k + 8]));
   }
-  return { vert, index: n > 65535 ? new Uint32Array(idx) : new Uint16Array(idx), bytes: n * 20 + idx.length * 4 + 128 * 64 * 5 };
+  return { vert, index: n > 65535 ? new Uint32Array(idx) : new Uint16Array(idx), bytes: n * 20 + idx.length * 4 + 256 * 128 * 5.34 * (detail > 2 ? 4 : 1) };
 }
 
-/** Atlas de 128×64: corteza a la izquierda y un ramillete de hojas recortado a la derecha. */
-export function skin(habit) {
-  const P = HABITS[habit], c = document.createElement('canvas'); c.width = 128; c.height = 64;
-  const g = c.getContext('2d'), R = rng(habit + 5);
-  g.fillStyle = P.bark; g.fillRect(0, 0, 64, 64);
-  for (let i = 0; i < 90; i++) { g.fillStyle = `rgba(${R() < .5 ? '0,0,0' : '255,255,255'},${.05 + R() * .08})`; g.fillRect(R() * 64, R() * 64, 1 + R() * 2, 4 + R() * 14); }
-  g.translate(96, 32);
-  for (let i = 0; i < 34; i++) {
-    const a = R() * 6.28, d = 3 + Math.sqrt(R()) * 23, s = P.flat ? 2.2 : 3.1;
+/** Atlas de corteza (izquierda) y un ramillete de hojas recortado (derecha): 256×128, o el doble para los árboles grandes. */
+export function skin(habit, k = 1) {
+  const P = HABITS[habit], c = document.createElement('canvas'); c.width = 256 * k; c.height = 128 * k;
+  const g = c.getContext('2d'), R = rng(habit + 5), count = P.flat ? 60 : 84; g.scale(k, k);
+  g.fillStyle = P.bark; g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 220; i++) { g.fillStyle = `rgba(${R() < .55 ? '0,0,0' : '255,255,255'},${.05 + R() * .1})`; g.fillRect(R() * 128, R() * 128, 1 + R() * 3, 6 + R() * 26); }
+  g.translate(192, 64);
+  for (let i = 0; i < count; i++) {   // las últimas quedan encima y más claras: dan relieve al ramillete
+    const a = R() * 6.28, d = 4 + Math.sqrt(R()) * 50, s = (P.flat ? 3.6 : 4.1) * (1.1 + R() * .6), w = s * (P.flat ? .3 : .72);
     g.save(); g.rotate(a); g.translate(d, 0); g.rotate((R() - .5) * 2.4);
-    g.beginPath(); g.ellipse(0, 0, s * (1.1 + R() * .6), s * (P.flat ? .3 : .6), 0, 0, 6.2832);
-    g.fillStyle = P.green; g.fill(); g.fillStyle = `rgba(${R() < .5 ? '0,0,0' : '255,255,160'},${.06 + R() * .14})`; g.fill();
+    g.beginPath(); g.moveTo(-s, 0); g.quadraticCurveTo(-s * .2, -w * 1.5, s, 0); g.quadraticCurveTo(-s * .2, w * 1.5, -s, 0);
+    g.fillStyle = P.green; g.fill(); g.fillStyle = i < count / 2 ? `rgba(0,0,0,${.10 + R() * .22})` : `rgba(235,255,120,${R() * .16})`; g.fill();
+    if (!P.flat) { g.beginPath(); g.moveTo(-s, 0); g.lineTo(s * .8, 0); g.strokeStyle = 'rgba(215,235,140,.28)'; g.lineWidth = .6; g.stroke(); }
     g.restore();
   }
   return c;
@@ -131,7 +133,7 @@ export class Trees {
     this.first = new Uint32Array(128 * 128 + 1);   // el fichero viene ordenado por celdas de 64 m
     for (let i = 0; i < n; i++) this.first[(this.z[i] >> 9) * 128 + (this.x[i] >> 9) + 1]++;
     for (let c = 0; c < 128 * 128; c++) this.first[c + 1] += this.first[c];
-    this.tiles = new Map(); this.set = []; this.key = ''; this.tr = [0, 0, 0, 0];
+    this.tiles = new Map(); this.set = []; this.key = ''; this.tr = [0, 0, 0, 0]; this.R = this.r = 0;
   }
   /** Índices de los árboles a menos de r metros (en planta) del punto, de cerca a lejos. */
   near(x, z, r) {
@@ -145,16 +147,18 @@ export class Trees {
     return out.sort((a, b) => a[0] - b[0]).map((e) => e[1]);
   }
   /**
-   * Elige los árboles que se dibujan con la cámara en `cam` (hasta `max`, a menos de `r` metros) y rehace la
-   * máscara si la ventana cambió. Devuelve la máscara nueva (RGBA, N×N) o null; `tr` queda para el shader.
+   * Reúne los árboles a menos de `r` metros de la cámara `cam` y rehace la máscara si la ventana cambió. Devuelve la
+   * máscara nueva (RGBA, N×N) o null; `tr` queda para el shader: esquina de la ventana, cota de referencia y radio
+   * hasta el que se ven (con fundido, ver `treeMix`).
    */
-  update(cam, r, max) {
+  update(cam, r) {
     const cx = Math.round(cam[0] / STEP) * STEP, cz = Math.round(cam[2] / STEP) * STEP, W = this.world;
     const high = !(Math.max(Math.abs(cx), Math.abs(cz)) < 4096 - N) || cam[1] - W.ground(cx, cz) > r;   // desde arriba no se distinguen: queda la malla
-    const key = high ? '' : `${cx},${cz},${r},${max}`;
+    const key = high ? '' : `${cx},${cz},${r}`;
     if (key === this.key) return null;
-    this.key = key; this.set = high ? [] : this.near(cx, cz, Math.min(r, N / 2 - STEP)).slice(0, max);
-    if (!this.set.length) { const was = this.tr[3]; this.tr = [0, 0, 0, 0]; return was ? new Uint8Array(N * N * 4) : null; }
+    this.key = key; this.r = r; this.set = high ? [] : this.near(cx, cz, r + EDGE);
+    if (!this.set.length) { const was = this.R; this.tr = [0, 0, 0, 0]; this.R = 0; return was ? new Uint8Array(N * N * 4) : null; }
+    if (!this.R) this.R = r;
     const y0 = W.ground(cx, cz), ox = cx - N / 2, oz = cz - N / 2, m = new Uint8Array(N * N * 4);
     for (let j = 0; j < N; j += 2) for (let i = 0; i < N; i += 2) {   // cota del terreno cada 2 m, en pasos de 0,25 m
       const g = Math.max(0, Math.min(255, Math.round((W.ground(ox + i + 1, oz + j + 1) - y0) * 4 + 128)));
@@ -172,21 +176,35 @@ export class Trees {
       const k = (j * N + i) * 4;
       if (m[k] > 0 && m[k] < 200 && W.object(ox + i + .5, oz + j + .5).kind === 'arbolado') m[k] = 200;
     }
-    this.tr = [ox, oz, y0, N];
+    this.tr = [ox, oz, y0, this.R];
     return m;
   }
-  /** Teselas de este fotograma para `R.frame`. Genera como mucho una variante nueva por llamada. */
-  list(cam, fw, R) {
-    const out = []; let made = false;
+  /**
+   * Teselas de este fotograma para `R.frame`, a partir de la vista (p, f, r, tx). Si hay más de `max` a la vista, el radio
+   * encoge hasta donde alcanzan, poco a poco para que no se note. Genera como mucho una variante nueva por llamada.
+   */
+  list(view, R, max = Infinity) {
+    const { p, f, r, tx } = view, seen = [], out = []; let made = false;
     for (const t of this.set) {
-      const x = this.x[t] / 8 - 4096, z = this.z[t] / 8 - 4096, o = [x - cam[0], 0, z - cam[2]];
-      if (o[0] * fw[0] + o[2] * fw[2] < -30) continue;
+      const x = this.x[t] / 8 - 4096, z = this.z[t] / 8 - 4096, o = [x - p[0], 0, z - p[2]];
       if (Number.isNaN(this.y[t])) this.y[t] = this.world.ground(x, z);
-      o[1] = this.y[t] - cam[1];
+      o[1] = this.y[t] - p[1];
+      const far = Math.hypot(o[0], o[2]), rad = this.d[t] * .05 + 1;
+      const z1 = o[0] * f[0] + o[2] * f[2] + Math.max(o[1] * f[1], (o[1] + this.h[t] * .2) * f[1]);   // profundidad del extremo más adelantado
+      if (z1 < -rad || Math.abs(o[0] * r[0] + o[2] * r[2]) > (z1 + rad) * tx + rad * 1.5) continue;   // fuera de la vista
+      seen.push([far - rad, t, o, far]);
+    }
+    seen.sort((a, b) => a[0] - b[0]);
+    if (this.set.length) {
+      const up = p[1] - this.tr[2], goal = seen.length > max ? Math.max(10, Math.min(this.r, Math.hypot(seen[max][0], up))) : this.r;
+      this.tr[3] = this.R = Math.abs(goal - this.R) < .5 ? goal : this.R + (goal - this.R) * .12;
+    }
+    for (const [near, t, o, far] of seen) {
+      if (near > this.R) break;
       // nivel de detalle: los árboles grandes llevan más hojas y menores; a más de 45 m, un escalón menos
-      const u = hash(t), lv = (this.d[t] > 90 ? 2 : 1) - (Math.hypot(o[0], o[2]) > 45 ? 1 : 0), v = lv * 16 + this.kind[t] * 4 + Math.floor(u * 4), a = hash(t + 7919) * 6.2832;
+      const u = hash(t), lv = (this.d[t] > 90 ? 2 : 1) - (far > 45 ? 1 : 0), v = lv * 16 + this.kind[t] * 4 + Math.floor(u * 4), a = hash(t + 7919) * 6.2832;
       let tile = this.tiles.get(v);
-      if (!tile && !made) { made = true; tile = R.addTile({ ...tree(this.kind[t], v & 3, [.4, 1, 2.2][lv]), img: skin(this.kind[t]) }); this.tiles.set(v, tile); }
+      if (!tile && !made) { made = true; tile = R.addTile({ ...tree(this.kind[t], v & 3, [.4, 1, 2.2][lv]), img: skin(this.kind[t], lv > 1 ? 2 : 1) }); this.tiles.set(v, tile); }
       if (tile) out.push({ tile, kind: 3, o, s: [this.d[t] * .1 / D0, this.h[t] * .2 / H0, Math.cos(a), Math.sin(a)] });
     }
     return out;

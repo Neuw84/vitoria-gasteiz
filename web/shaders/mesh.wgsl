@@ -32,13 +32,15 @@ struct GOut { @location(0) alb: vec4f, @location(1) geo: vec4f }
   let t = textureSampleBias(tPhoto, sPhoto, v.uv, -0.4);
   let kind = abs(tile.o.w);
   let w = v.d + u.cam.xyz;
-  let uv = (w.xz - u.tr.xy) / max(u.tr.w, 1.0);
+  let uv = (w.xz - u.tr.xy) / 256.0;
+  let blend = treeMix(w.xz) - rnd(floor(v.pos.xy), 6.0).x;
   let m = textureSampleLevel(tTree, sPhoto, clamp(uv, vec2f(0.0), vec2f(1.0)), 0.0);
   if (kind > 2.5) {
-    if (t.w < 0.4) { discard; }   // recorte de las hojas
-    return GOut(vec4f(t.xyz * (0.25 + 0.75 * v.n.w), select(0.125, 0.25, v.uv.x > 0.5)), vec4f(normalize(v.n.xyz + vec3f(0.0, 1e-5, 0.0)), length(v.d)));
+    if (t.w < 0.4 || blend <= 0.0) { discard; }   // recorte de las hojas y fundido con la foto
+    let h = hash2(tile.s.zw * 91.7) - 0.5;      // cada ejemplar, con su matiz
+    return GOut(vec4f(t.xyz * (0.25 + 0.75 * v.n.w) * (1.0 + vec3f(0.30 * h.x, 0.16 * h.y, -0.30 * h.x)), select(0.125, 0.25, v.uv.x > 0.5)), vec4f(normalize(v.n.xyz + vec3f(0.0, 1e-5, 0.0)), length(v.d)));
   }
   // el bulto del árbol en la malla de fotos cede el sitio al árbol 3D; por debajo de 1,8 m quedan coches y gente
-  if (u.tr.w > 0.0 && m.x > 0.5 && min(uv.x, uv.y) > 0.0 && max(uv.x, uv.y) < 1.0 && w.y > u.tr.z + (m.y * 255.0 - 128.0) * 0.25 + 1.8) { discard; }
+  if (u.tr.w > 0.0 && blend > 0.0 && m.x > 0.5 && min(uv.x, uv.y) > 0.0 && max(uv.x, uv.y) < 1.0 && w.y > u.tr.z + (m.y * 255.0 - 128.0) * 0.25 + 1.8) { discard; }
   return GOut(vec4f(t.xyz, 1.5 - 0.5 * kind), vec4f(normalize(v.n.xyz + vec3f(0.0, 1e-5, 0.0)), length(v.d)));
 }

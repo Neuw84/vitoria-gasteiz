@@ -21,7 +21,7 @@ struct Uniforms {
   cl: vec4f,    // nubes: cobertura 0-1, cota de la base, espesor, extinción (1/m)
   cl2: vec4f,   // desplazamiento por viento x,z, cirros 0-1, mezcla temporal del pase de nubes
   cl3: vec4f,   // luz difusa bajo cubierto rgb, pasos de la marcha
-  tr: vec4f,    // máscara de árboles 3D: esquina x,z, cota de referencia, lado en metros (0 = sin árboles)
+  tr: vec4f,    // máscara de árboles 3D: esquina x,z, cota de referencia, radio en metros (0 = sin árboles)
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -92,10 +92,17 @@ fn sdf(p: vec2f) -> f32 {  // metros, positivo dentro del edificio
 // Los árboles que se dibujan en 3D dejan de contar en el campo de alturas para el rayo de la vista (`bare`);
 // para las sombras siguen ahí.
 var<private> bare: bool = false;
-fn crown(p: vec2f) -> bool {
-  let uv = (p - u.tr.xy) / max(u.tr.w, 1.0);
-  return bare && u.tr.w > 0.0 && min(uv.x, uv.y) > 0.0 && max(uv.x, uv.y) < 1.0 && textureSampleLevel(tTree, sLin, uv, 0.0).x > 0.5;
+// Peso de los árboles 3D en un punto: 1 junto a la cámara y 0 a partir del radio u.tr.w. Árbol y foto se reparten
+// los píxeles con el mismo umbral aleatorio, y la acumulación temporal lo convierte en un fundido.
+var<private> dith: f32 = 0.5;
+fn treeMix(p: vec2f) -> f32 {
+  return 1.0 - smoothstep(u.tr.w * 0.7, u.tr.w, length(vec3f(p.x - u.cam.x, u.cam.y - u.tr.z, p.y - u.cam.z)));
 }
+fn inCrown(p: vec2f) -> bool {
+  let uv = (p - u.tr.xy) / 256.0;
+  return u.tr.w > 0.0 && min(uv.x, uv.y) > 0.0 && max(uv.x, uv.y) < 1.0 && textureSampleLevel(tTree, sLin, uv, 0.0).x > 0.5 && treeMix(p) > dith;
+}
+fn crown(p: vec2f) -> bool { return bare && inCrown(p); }
 
 fn objAt(p: vec2f) -> vec2f {
   let uv = (p + CITY_HALF) / 8192.0;
