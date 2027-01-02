@@ -1,7 +1,7 @@
 import { createRenderer, UNIFORMS } from './gpu.js';
 import { loadAll, picture } from './data.js';
 import { World, sunAt, sunDir, sunTimes, LAT, CONV, ORIGIN, toLatLon } from './geo.js';
-import { forecast, interpret } from './weather.js';
+import { forecast, interpret, hourly, skyAt, describe } from './weather.js';
 import { Camera } from './camera.js';
 import { Mesh } from './mesh.js';
 
@@ -352,6 +352,7 @@ function syncTime(full = true) {
   const el = Math.round(sun.el / rad), card = ['norte', 'noreste', 'este', 'sureste', 'sur', 'suroeste', 'oeste', 'noroeste'][Math.round(sun.az / 45) % 8];
   $('#sunpos').textContent = el >= 0 ? `Sol a ${el}° al ${card}` : 'Noche';
   drawCurve(); if (infoFor && (full || frameNo % 6 === 0)) renderInfo();
+  if (!manual && byHour?.[S.iso]) syncWeather();   // el cielo sigue a la hora
   dirty = true;
 }
 function drawCurve() {
@@ -377,12 +378,16 @@ function syncSky() {
   $('#cover').value = S.cover * 100; $('#coverOut').textContent = Math.round(S.cover * 8) + '/8';
   $('#fog').value = S.fog * 100; $('#fogOut').textContent = Math.round(S.fog * 100) + '%'; dirty = true;
 }
-let days = [];
+let days = [], byHour = null, manual = q.has('cover');   // manual: el usuario ha movido las nubes o la niebla
+const say = (t) => { if ($('#wx').textContent !== t) $('#wx').textContent = t; };
+const auto = () => { manual = false; syncWeather(); };
 function syncWeather() {
-  const d = days.find((x) => x.iso === S.iso);
+  const d = days.find((x) => x.iso === S.iso), h = skyAt(byHour, S.iso, S.min);
   document.querySelectorAll('#days button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.iso === S.iso));
-  if (d) { $('#wx').textContent = `${d.text}, de ${d.min} a ${d.max} °C. Predicción de Euskalmet`; setSky(d.sky); }
-  else $('#wx').textContent = days.length ? 'Sin predicción para esta fecha: ajusta tú las nubes' : 'Predicción de Euskalmet no disponible: cielo de ejemplo';
+  if (manual) return;
+  if (h) { say(`${Math.floor(S.min / 60)} h: ${describe(h)}${d ? `, de ${d.min} a ${d.max} °C. Open-Meteo y Euskalmet` : '. Predicción de Open-Meteo'}`); setSky(h); }
+  else if (d) { say(`${d.text}, de ${d.min} a ${d.max} °C. Predicción de Euskalmet`); setSky(d.sky); }
+  else $('#wx').textContent = days.length || byHour ? 'Sin predicción para esta fecha: ajusta tú las nubes' : 'Predicción de Euskalmet no disponible: cielo de ejemplo';
 }
 function setMode(m) {
   S.mode = m; dirty = true;
@@ -393,10 +398,10 @@ function setMode(m) {
 }
 function bindUI() {
   $('#time').addEventListener('input', (e) => { S.min = +e.target.value; stop(); syncTime(); });
-  $('#date').addEventListener('change', (e) => { if (e.target.value) { S.iso = e.target.value; syncTime(); syncWeather(); setMode(S.mode); } });
+  $('#date').addEventListener('change', (e) => { if (e.target.value) { S.iso = e.target.value; syncTime(); auto(); setMode(S.mode); } });
   const stop = () => { S.playing = false; $('#play').setAttribute('aria-pressed', false); $('#play path').setAttribute('d', 'M8 5v14l11-7z'); };
   $('#play').onclick = () => { S.playing = !S.playing; if (!S.playing) return stop(); $('#play').setAttribute('aria-pressed', true); $('#play path').setAttribute('d', 'M7 5h4v14H7zM13 5h4v14h-4z'); };
-  $('#now').onclick = () => { stop(); Object.assign(S, local(new Date())); syncTime(); syncWeather(); };
+  $('#now').onclick = () => { stop(); Object.assign(S, local(new Date())); syncTime(); auto(); };
   $('#north').onclick = () => cam.flyTo({ x: cam.x, z: cam.z, dist: cam.dist, yaw: 0, pitch: cam.pitch });
   $('#menuBtn').onclick = () => { const m = $('#menu'); m.hidden = !m.hidden; $('#menuBtn').setAttribute('aria-expanded', !m.hidden); document.body.classList.toggle('open', !m.hidden); };
   $('#modes').onclick = (e) => { if (e.target.dataset.mode) setMode(+e.target.dataset.mode); };
@@ -404,8 +409,8 @@ function bindUI() {
   $('#mesh').checked = mesh.on; $('#mesh').disabled = !!R.noMesh;
   $('#mesh').onchange = (e) => { if (e.target.checked && saver > 1) mem.set('ahorro', saver = 1); mesh.on = e.target.checked; try { localStorage.setItem('malla', mesh.on ? 1 : 0); } catch {} dirty = true; };
   $('#names').onchange = (e) => { S.names = e.target.checked; dirty = true; };
-  $('#cover').oninput = (e) => { S.cover = e.target.value / 100; syncSky(); };
-  $('#fog').oninput = (e) => { S.fog = e.target.value / 100; syncSky(); };
+  $('#cover').oninput = (e) => { manual = true; say('Cielo manual'); S.cover = e.target.value / 100; syncSky(); };
+  $('#fog').oninput = (e) => { manual = true; say('Cielo manual'); S.fog = e.target.value / 100; syncSky(); };
   $('#quality').value = localQ(); $('#quality').onchange = (e) => { mem.set('ahorro', 0); try { localStorage.setItem('calidad', e.target.value); } catch {} location.reload(); };
   for (const p of PLACES) {
     const b = document.createElement('button'); b.textContent = p.name;
@@ -447,10 +452,11 @@ try {
     for (const d of days) {
       const b = document.createElement('button'); b.dataset.iso = d.iso; b.title = d.outlook;
       for (const t of [new Date(d.iso + 'T12:00').toLocaleDateString('es', { weekday: 'long' }), d.text, `${d.min}–${d.max}°`]) { const s = document.createElement('span'); s.textContent = t; b.append(s); }
-      b.onclick = () => { S.iso = d.iso; syncTime(); syncWeather(); setMode(S.mode); }; $('#days').append(b);
+      b.onclick = () => { S.iso = d.iso; syncTime(); auto(); setMode(S.mode); }; $('#days').append(b);
     }
     syncWeather();
   });
+  if (!q.has('cover')) hourly().then((t) => { byHour = t; syncWeather(); }).catch((e) => console.warn(e));
   requestAnimationFrame((t) => { last = t; draw(t); });
   if (!preset) cam.flyTo(home);
   $('#load').classList.add('done'); setTimeout(() => $('#load').remove(), 900);

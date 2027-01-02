@@ -7,7 +7,7 @@ Mapa 3D abierto de Vitoria-Gasteiz, del Gorbeia a Treviño, en el navegador del 
 - **Sombras reales** de edificios, árboles y montes a cualquier hora y fecha, con la trayectoria del sol dibujada en 3D.
 - **Horas de sol** acumuladas en un día sobre toda la ciudad, o de un punto concreto al tocarlo.
 - **Edificios 3D con fotos reales** de 2026, de geoEuskadi. Se descargan según te mueves (decenas de MB) y se pueden apagar en el menú; con datos móviles, si el navegador lo indica, empiezan apagados.
-- **Cielo de Euskalmet**: las nubes volumétricas siguen la predicción oficial para Vitoria.
+- **Cielo según la predicción**: las nubes volumétricas siguen la predicción de Euskalmet para Vitoria y, hora a hora, la de Open-Meteo.
 - **Año de construcción** de los edificios según el Catastro.
 
 Funciona con WebGPU y, si no está disponible, con WebGL2.
@@ -28,6 +28,6 @@ Las fotos de los edificios cubren 57 km²; fuera de ahí, y en los municipios ce
 
 ## Licencias
 
-Código: [MIT](LICENSE). Datos de `web/data`, derivados de fuentes CC BY 4.0: geoEuskadi (Eusko Jaurlaritza / Gobierno Vasco), Catastro de la Diputación Foral de Álava, PNOA e IGN (scne.es). Predicción: Euskalmet.
+Código: [MIT](LICENSE). Datos de `web/data`, derivados de fuentes CC BY 4.0: geoEuskadi (Eusko Jaurlaritza / Gobierno Vasco), Catastro de la Diputación Foral de Álava, PNOA e IGN (scne.es). Predicción: Euskalmet y Open-Meteo (CC BY 4.0).
 
 Datasets, técnicas y estructura: [AGENTS.md](AGENTS.md).
