@@ -21,7 +21,6 @@ struct Uniforms {
     vec4 cl;
     vec4 cl2_;
     vec4 cl3_;
-    vec4 tr;
 };
 struct VOut {
     vec4 pos;
@@ -42,9 +41,9 @@ bool inCity(vec2 p) {
     return (max(abs(p.x), abs(p.y)) < 4096.0);
 }
 
-vec2 hash2_(vec2 p_8) {
+vec2 hash2_(vec2 p_7) {
     vec3 q_1 = vec3(0.0);
-    q_1 = fract((vec3(p_8.xyx) * vec3(0.1031, 0.103, 0.0973)));
+    q_1 = fract((vec3(p_7.xyx) * vec3(0.1031, 0.103, 0.0973)));
     vec3 _e10 = q_1;
     vec3 _e11 = q_1;
     vec3 _e12 = q_1;
@@ -62,9 +61,9 @@ vec3 basis(vec3 n, vec3 d_1) {
     return (((d_1.x * vec3((1.0 + (((s_2 * n.x) * n.x) * a_2)), (s_2 * b_2), (-(s_2) * n.x))) + (d_1.y * vec3(b_2, (s_2 + ((n.y * n.y) * a_2)), -(n.y)))) + (d_1.z * n));
 }
 
-float vnoise(vec2 p_9) {
-    vec2 i_5 = floor(p_9);
-    vec2 f = fract(p_9);
+float vnoise(vec2 p_8) {
+    vec2 i_5 = floor(p_8);
+    vec2 f = fract(p_8);
     vec2 w = ((f * f) * (vec2(3.0) - (2.0 * f)));
     vec2 _e10 = hash2_(i_5);
     vec2 _e16 = hash2_((i_5 + vec2(1.0, 0.0)));
