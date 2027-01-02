@@ -133,6 +133,13 @@ export function toHalf(a, k) {
 }
 
 /** Descarga ya la imagen comprimida, pero no la decodifica hasta que se pide. */
+/** Inventario de árboles para dibujarlos en 3D (ver trees.js). */
+export async function treeFile() {
+  const r = await fetch(url('trees.bin'));
+  if (!r.ok) throw new Error('trees.bin ' + r.status);
+  return new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+}
+
 export function picture(name, onBytes = () => {}) {
   const blob = bytes(name + '.webp', onBytes).then((s) => new Response(s, { headers: { 'content-type': 'image/webp' } }).blob());
   blob.catch(() => {});   // el error sale al pedirla

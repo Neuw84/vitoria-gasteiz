@@ -15,6 +15,7 @@ import sys, os, json, gzip
 import numpy as np
 from concurrent.futures import ProcessPoolExecutor
 from scipy import ndimage as ndi
+from scipy.spatial import cKDTree
 from PIL import Image
 import rasterio
 from rasterio.features import rasterize
@@ -155,14 +156,38 @@ def facades(feats, top, x0):
     return im[tuple(idx)][::2, ::2]
 
 
+def orto(name, n):
+    """Mosaico de la ortofoto, con el norte arriba."""
+    im = Image.new("RGB", (n * 2048, n * 2048))
+    for j in range(n):
+        for i in range(n):
+            im.paste(Image.open(f"{RAW}/{name}_orto_{i}_{j}.jpg"), (i * 2048, (n - 1 - j) * 2048))
+    return im
+
+
 RANGE = {"< 3": 2.5, "1 - 3": 2, "3 - 5": 4, "5 - 8": 6.5, "8 - 12": 10, "12 - 16": 14, "> 16": 18,
          "12 - 18": 15, "18 - 25": 21.5, "25 - 30": 27.5, "30 - 35": 32.5}
+
+
+CONE = ("Cedrus", "Picea", "Abies", "Pinus", "Sequoia", "Sequoiadendron", "Taxodium", "Metasequoia", "Liquidambar", "Thuja",
+        "Chamaecyparis", "Calocedrus", "Pseudotsuga", "Larix", "Taxus", "Cupressocyparis")
+SLIM = ("Cupressus", "italica", "bolleana", "fastigiata", "pyramidalis", "columnaris")
+WEEP = ("Betula", "Salix")
+
+
+def habit(name):
+    """Porte del árbol según su especie: 0 redondeado, 1 columnar, 2 cónico, 3 péndulo."""
+    g, low = name.split(" ")[0].capitalize(), name.lower()
+    return 1 if g in SLIM or any(k in low for k in SLIM[1:]) else 2 if g in CONE else 3 if g in WEEP else 0
 
 
 def inventory(tree, box):
     """Añade los árboles del inventario municipal que el LiDAR no recoge (jóvenes o de copa estrecha).
 
     La altura y el diámetro de copa vienen en rangos: se toma el centro y se estampa una cúpula.
+    Guarda además trees.bin, con esos árboles y los que solo ve el LiDAR, para dibujarlos en 3D de cerca:
+    n (u32) y, por columnas, x y z (u16, ×1/8 m desde la esquina noroeste), altura (u8, ×0,2 m),
+    copa (u8, ×0,1 m) y porte (u8), ordenados por celdas de 64 m.
     """
     path = f"{RAW}/arbolado/arboladourbano26"
     if not os.path.exists(path + ".shp"):
@@ -175,11 +200,11 @@ def inventory(tree, box):
         if q["PRESENCIA"] != "SI" or not sr.shape.points or not (h or d):
             continue
         x, y = sr.shape.points[0]
-        i, j = int(x - box["x0"]), int(box["y0"] + n - y)
-        if 20 <= i < n - 20 and 20 <= j < n - 20:
-            pts.append((j, i, h or 2 + 1.1 * d, d or .55 * h))
-    j, i, h, d = np.array(pts).T
-    j, i = j.astype(int), i.astype(int)
+        x, y = x - box["x0"], box["y0"] + n - y
+        if 20 <= x < n - 20 and 20 <= y < n - 20:
+            pts.append((y, x, h or 2 + 1.1 * d, d or .55 * h, habit(q["ESPECIE"] or "")))
+    y, x, h, d, kind = np.array(pts).T
+    j, i = y.astype(int), x.astype(int)
     miss = ndi.maximum_filter(tree, 5)[j, i] < 1.8
     out = tree.copy()
     for rad in np.unique(np.ceil(d[miss] / 2)).astype(int):
@@ -191,6 +216,38 @@ def inventory(tree, box):
                 np.maximum.at(out, (j[s][ok] + dj, i[s][ok] + di), h[s][ok] * (.45 + .55 * np.sqrt(k[ok])))
     log("arbolado: %d árboles en el inventario, %d añadidos porque no están en el LiDAR; celdas con árbol %.3f → %.3f"
         % (len(j), miss.sum(), (tree > 0).mean(), (out > 0).mean()))
+    # donde el LiDAR sí ve el árbol, su altura medida vale más que el rango del inventario
+    seen = ndi.maximum_filter(tree, 5)[j, i]
+    h = np.where(miss, h, np.clip(seen, h * .6, h * 1.5))
+    # árboles que el inventario no trae (parques, fincas, bosque): cimas del LiDAR que en la ortofoto son verdes
+    rgb = np.asarray(orto("city", 4)).astype(np.int16)
+    green = ndi.uniform_filter((2 * rgb[..., 1] - rgb[..., 0] - rgb[..., 2]).astype(np.float32), 5) > 4
+    smooth = ndi.gaussian_filter(tree, 1.0)
+    pj, pi = np.nonzero((smooth == ndi.maximum_filter(smooth, 5)) & (tree > 4) & green)
+    edge = (pj >= 20) & (pj < n - 20) & (pi >= 20) & (pi < n - 20)
+    pj, pi = pj[edge], pi[edge]
+    far = cKDTree(np.c_[y, x]).query(np.c_[pj, pi], distance_upper_bound=3.5)[0] > 3.5
+    pj, pi = pj[far], pi[far]
+    # copa: las celdas con árbol se reparten entre los árboles por cercanía, y el área de cada uno da su diámetro
+    cj, ci = np.nonzero(out > 1.8)
+    dist, who = cKDTree(np.r_[np.c_[y, x], np.c_[pj, pi]]).query(np.c_[cj, ci], distance_upper_bound=9)
+    ph = ndi.maximum_filter(tree, 5)[pj, pi]
+    ok = np.isfinite(dist)
+    ok[ok] = out[cj[ok], ci[ok]] > .5 * np.r_[h, ph][who[ok]]   # el matorral bajo un árbol no es su copa
+    area = np.bincount(who[ok], minlength=len(y) + len(pj))
+    wide = 2.1 * np.sqrt(area / np.pi)
+    d = np.where(miss, d, np.clip(wide[:len(y)], d * .7, d * 2.2))
+    pd = np.clip(wide[len(y):], 2, 16)
+    log("arbolado: %d árboles más detectados en el LiDAR; copa mediana %.1f m (inventario) y %.1f m" % (len(pj), np.median(d), np.median(pd)))
+    y, x, h, d = np.r_[y, pj + .5], np.r_[x, pi + .5], np.r_[h, ph], np.r_[d, pd]
+    kind = np.r_[kind, np.where(ph > 2.6 * pd, 1, 0)]   # sin especie: columnar si es mucho más alto que ancho
+    j, i = y.astype(int), x.astype(int)
+    o = np.lexsort((i, j // 64 * 128 + i // 64))
+    cols = [np.round(x[o] * 8).astype("<u2"), np.round(y[o] * 8).astype("<u2"), np.round(h[o] / .2).clip(1, 255).astype(np.uint8),
+            np.round(d[o] / .1).clip(1, 255).astype(np.uint8), kind[o].astype(np.uint8)]
+    with gzip.GzipFile(f"{OUT}/trees.bin", "wb", 9, mtime=0) as f:
+        f.write(np.uint32(len(o)).tobytes() + b"".join(c.tobytes() for c in cols))
+    log("trees.bin %.2f MB, portes" % (os.path.getsize(f"{OUT}/trees.bin") / 2 ** 20), np.bincount(kind.astype(int)).tolist())
     return out
 
 
@@ -317,10 +374,7 @@ def main():
 
     # --- ortofotos
     for name, n in (("city", 4), ("reg", 4)):
-        im = Image.new("RGB", (n * 2048, n * 2048))
-        for j in range(n):
-            for i in range(n):
-                im.paste(Image.open(f"{RAW}/{name}_orto_{i}_{j}.jpg"), (i * 2048, (n - 1 - j) * 2048))
+        im = orto(name, n)
         im.save(f"{RAW}/{name}_orto.png", compress_level=1)
     np.savez(f"{RAW}/city_surface.npz", mdt=dtm.astype(np.float32), obj=obj, sdf=sdf, roof=roof2.astype(np.float32))
     with open(f"{OUT}/meta.json", "w") as f:

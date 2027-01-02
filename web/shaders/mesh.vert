@@ -21,6 +21,7 @@ struct Uniforms {
     vec4 cl;
     vec4 cl2_;
     vec4 cl3_;
+    vec4 tr;
 };
 struct VOut {
     vec4 pos;
@@ -32,12 +33,13 @@ struct Hit {
 };
 struct Tile {
     vec4 o;
+    vec4 s;
 };
 struct MOut {
     vec4 pos;
     vec3 d;
     vec2 uv;
-    vec3 n;
+    vec4 n;
 };
 struct GOut {
     vec4 alb;
@@ -54,15 +56,15 @@ layout(location = 1) in vec2 _p2vs_location1;
 layout(location = 2) in vec4 _p2vs_location2;
 smooth out vec3 _vs2fs_location0;
 smooth out vec2 _vs2fs_location1;
-smooth out vec3 _vs2fs_location2;
+smooth out vec4 _vs2fs_location2;
 
 bool inCity(vec2 p_1) {
     return (max(abs(p_1.x), abs(p_1.y)) < 4096.0);
 }
 
-vec2 hash2_(vec2 p_8) {
+vec2 hash2_(vec2 p_9) {
     vec3 q_1 = vec3(0.0);
-    q_1 = fract((vec3(p_8.xyx) * vec3(0.1031, 0.103, 0.0973)));
+    q_1 = fract((vec3(p_9.xyx) * vec3(0.1031, 0.103, 0.0973)));
     vec3 _e10 = q_1;
     vec3 _e11 = q_1;
     vec3 _e12 = q_1;
@@ -86,9 +88,9 @@ vec3 basis(vec3 n_1, vec3 d_1) {
     return (((d_1.x * vec3((1.0 + (((s_1 * n_1.x) * n_1.x) * a_2)), (s_1 * b_2), (-(s_1) * n_1.x))) + (d_1.y * vec3(b_2, (s_1 + ((n_1.y * n_1.y) * a_2)), -(n_1.y)))) + (d_1.z * n_1));
 }
 
-float vnoise(vec2 p_9) {
-    vec2 i_3 = floor(p_9);
-    vec2 f = fract(p_9);
+float vnoise(vec2 p_10) {
+    vec2 i_3 = floor(p_10);
+    vec2 f = fract(p_10);
     vec2 w = ((f * f) * (vec2(3.0) - (2.0 * f)));
     vec2 _e10 = hash2_(i_3);
     vec2 _e16 = hash2_((i_3 + vec2(1.0, 0.0)));
@@ -128,7 +130,7 @@ vec3 sky(vec3 d_2) {
 
 vec3 skyView(vec3 d_3) {
     vec3 c_1 = vec3(0.0);
-    bool local_3 = false;
+    bool local_11 = false;
     vec3 _e1 = sky(d_3);
     c_1 = _e1;
     vec4 _e5 = _group_0_binding_0_vs.sun;
@@ -139,11 +141,11 @@ vec3 skyView(vec3 d_3) {
     c_1 = (_e8 + ((_e11.xyz * _e16) * ((smoothstep(0.99995, 0.99998, mu_1) * 60.0) + (0.5 * pow(max(mu_1, 0.0), 900.0)))));
     float _e35 = _group_0_binding_0_vs.fw.w;
     if ((_e35 > 0.3)) {
-        local_3 = (d_3.y > 0.0);
+        local_11 = (d_3.y > 0.0);
     } else {
-        local_3 = false;
+        local_11 = false;
     }
-    bool _e44 = local_3;
+    bool _e44 = local_11;
     if (_e44) {
         vec2 g = ((d_3.xz / vec2((d_3.y + 0.35))) * 190.0);
         vec2 _e54 = hash2_(floor(g));
@@ -172,32 +174,38 @@ void main() {
     vec3 p = _p2vs_location0;
     vec2 uv = _p2vs_location1;
     vec4 n = _p2vs_location2;
-    MOut o_1 = MOut(vec4(0.0), vec3(0.0), vec2(0.0), vec3(0.0));
-    vec4 _e6 = _group_0_binding_20_vs.o;
-    vec3 d_6 = (p + _e6.xyz);
-    vec4 _e11 = _group_0_binding_0_vs.fw;
-    float z = dot(d_6, _e11.xyz);
-    vec2 _e17 = rnd(vec2(7.0), 1.0);
-    vec4 _e23 = _group_0_binding_0_vs.res;
-    vec2 j_1 = (((vec2(0.5) - _e17) / _e23.xy) * vec2(2.0, -2.0));
-    vec4 _e32 = _group_0_binding_0_vs.rx;
-    vec4 _e37 = _group_0_binding_0_vs.rx;
-    vec4 _e41 = _group_0_binding_0_vs.rx;
-    float x = ((dot(d_6, _e32.xyz) / dot(_e37.xyz, _e41.xyz)) + (j_1.x * z));
-    vec4 _e50 = _group_0_binding_0_vs.uy;
-    vec4 _e55 = _group_0_binding_0_vs.uy;
-    vec4 _e59 = _group_0_binding_0_vs.uy;
-    float y_1 = ((dot(d_6, _e50.xyz) / dot(_e55.xyz, _e59.xyz)) + (j_1.y * z));
-    float _e70 = _group_0_binding_20_vs.o.w;
-    o_1.pos = vec4(x, (y_1 * sign(_e70)), 2.0, z);
+    MOut o_1 = MOut(vec4(0.0), vec3(0.0), vec2(0.0), vec4(0.0));
+    float c_2 = _group_0_binding_20_vs.s.z;
+    float s_3 = _group_0_binding_20_vs.s.w;
+    float _e16 = _group_0_binding_20_vs.s.x;
+    float _e22 = _group_0_binding_20_vs.s.y;
+    float _e28 = _group_0_binding_20_vs.s.x;
+    vec3 q_2 = vec3((p.x * _e16), (p.y * _e22), (p.z * _e28));
+    vec4 _e45 = _group_0_binding_20_vs.o;
+    vec3 d_6 = (vec3(((c_2 * q_2.x) - (s_3 * q_2.z)), q_2.y, ((s_3 * q_2.x) + (c_2 * q_2.z))) + _e45.xyz);
+    vec4 _e50 = _group_0_binding_0_vs.fw;
+    float z = dot(d_6, _e50.xyz);
+    vec2 _e56 = rnd(vec2(7.0), 1.0);
+    vec4 _e62 = _group_0_binding_0_vs.res;
+    vec2 j_1 = (((vec2(0.5) - _e56) / _e62.xy) * vec2(2.0, -2.0));
+    vec4 _e71 = _group_0_binding_0_vs.rx;
+    vec4 _e76 = _group_0_binding_0_vs.rx;
+    vec4 _e80 = _group_0_binding_0_vs.rx;
+    float x = ((dot(d_6, _e71.xyz) / dot(_e76.xyz, _e80.xyz)) + (j_1.x * z));
+    vec4 _e89 = _group_0_binding_0_vs.uy;
+    vec4 _e94 = _group_0_binding_0_vs.uy;
+    vec4 _e98 = _group_0_binding_0_vs.uy;
+    float y_1 = ((dot(d_6, _e89.xyz) / dot(_e94.xyz, _e98.xyz)) + (j_1.y * z));
+    float _e109 = _group_0_binding_20_vs.o.w;
+    o_1.pos = vec4(x, (y_1 * sign(_e109)), 2.0, z);
     o_1.d = d_6;
     o_1.uv = uv;
-    o_1.n = n.xyz;
-    MOut _e79 = o_1;
-    gl_Position = _e79.pos;
-    _vs2fs_location0 = _e79.d;
-    _vs2fs_location1 = _e79.uv;
-    _vs2fs_location2 = _e79.n;
+    o_1.n = vec4(((c_2 * n.x) - (s_3 * n.z)), n.y, ((s_3 * n.x) + (c_2 * n.z)), n.w);
+    MOut _e130 = o_1;
+    gl_Position = _e130.pos;
+    _vs2fs_location0 = _e130.d;
+    _vs2fs_location1 = _e130.uv;
+    _vs2fs_location2 = _e130.n;
     return;
 }
 
