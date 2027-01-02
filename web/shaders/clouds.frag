@@ -208,54 +208,51 @@ float cloudDensity(vec3 p_9, bool fine) {
     return (_e183 * mix(0.55, 1.25, h));
 }
 
-float cloudShadow(vec3 p_10, vec3 d_5) {
-    bool local_13 = false;
+float cloudRay(vec3 p_10, vec3 d_5) {
     float s = 0.0;
     float i_3 = 0.12;
-    float _e5 = _group_0_binding_0_fs.cl.x;
-    if (!((_e5 < 0.01))) {
-        local_13 = (d_5.y < 0.01);
-    } else {
-        local_13 = true;
-    }
-    bool _e15 = local_13;
-    if (_e15) {
-        return 1.0;
-    }
-    float _e20 = _group_0_binding_0_fs.cl.y;
-    float t0_1 = (max((_e20 - p_10.y), 0.0) / d_5.y);
-    float _e30 = _group_0_binding_0_fs.cl.z;
-    float seg = (_e30 / d_5.y);
+    float _e5 = _group_0_binding_0_fs.cl.y;
+    float t0_1 = (max((_e5 - p_10.y), 0.0) / d_5.y);
+    float _e15 = _group_0_binding_0_fs.cl.z;
+    float seg = (_e15 / d_5.y);
     bool loop_init = true;
     while(true) {
         if (!loop_init) {
-            float _e49 = i_3;
-            i_3 = (_e49 + 0.19);
+            float _e34 = i_3;
+            i_3 = (_e34 + 0.19);
         }
         loop_init = false;
-        float _e37 = i_3;
-        if ((_e37 < 0.9)) {
+        float _e22 = i_3;
+        if ((_e22 < 0.9)) {
         } else {
             break;
         }
         {
-            float _e40 = s;
-            float _e41 = i_3;
-            float _e47 = cloudDensity((p_10 + (d_5 * (t0_1 + (seg * _e41)))), false);
-            s = (_e40 + _e47);
+            float _e25 = s;
+            float _e26 = i_3;
+            float _e32 = cloudDensity((p_10 + (d_5 * (t0_1 + (seg * _e26)))), false);
+            s = (_e25 + _e32);
         }
     }
-    float _e52 = s;
-    float _e59 = _group_0_binding_0_fs.cl.z;
-    float _e67 = _group_0_binding_0_fs.cl.w;
-    return mix(1.0, exp(((((-(_e52) * 0.19) * min(seg, (_e59 * 2.5))) * _e67) * 0.2)), 0.94);
+    float _e37 = s;
+    float _e44 = _group_0_binding_0_fs.cl.z;
+    float _e52 = _group_0_binding_0_fs.cl.w;
+    return mix(1.0, exp(((((-(_e37) * 0.19) * min(seg, (_e44 * 2.5))) * _e52) * 0.2)), 0.94);
+}
+
+vec3 shadowBox() {
+    vec4 _e2 = _group_0_binding_0_fs.sun;
+    float _e7 = _group_0_binding_0_fs.sun.y;
+    vec2 k_2 = (_e2.xz / vec2(max(_e7, 0.01)));
+    float _e18 = _group_0_binding_0_fs.cl.y;
+    return vec3((vec2(384.0, -2384.0) + (k_2 * (_e18 - 950.0))), min(((40960.0 + (1100.0 * max(abs(k_2.x), abs(k_2.y)))) + 400.0), 102400.0));
 }
 
 float hg(float mu, float g) {
     return ((0.0795775 * (1.0 - (g * g))) / pow(((1.0 + (g * g)) - ((2.0 * g) * mu)), 1.5));
 }
 
-float sunDepth(vec3 p_11) {
+float sunDepth(vec3 p_12) {
     float s_1 = 0.0;
     float t_2 = 0.0;
     float dt = 32.0;
@@ -278,7 +275,7 @@ float sunDepth(vec3 p_11) {
             float _e17 = t_2;
             float _e18 = dt;
             int _e24 = i_4;
-            float _e27 = cloudDensity((p_11 + (_e15.xyz * (_e17 + (_e18 * 0.5)))), (_e24 < 3));
+            float _e27 = cloudDensity((p_12 + (_e15.xyz * (_e17 + (_e18 * 0.5)))), (_e24 < 3));
             float _e28 = dt;
             s_1 = (_e12 + (_e27 * _e28));
             float _e31 = t_2;
@@ -385,12 +382,12 @@ void main() {
                     break;
                 }
                 float _e203 = t;
-                vec3 p_12 = (ro_1 + (rd_1 * _e203));
+                vec3 p_13 = (ro_1 + (rd_1 * _e203));
                 float _e206 = t;
                 float far_1 = (1.0 + (_e206 * 6e-5));
                 int _e211 = miss;
                 if ((_e211 > 3)) {
-                    float _e215 = cloudDensity(p_12, false);
+                    float _e215 = cloudDensity(p_13, false);
                     if ((_e215 <= 0.0)) {
                         float _e218 = t;
                         t = (_e218 + ((big * far_1) * 1.5));
@@ -403,17 +400,17 @@ void main() {
                 }
                 float st = ((big * far_1) * 0.55);
                 float _e233 = t;
-                float _e236 = cloudDensity(p_12, (_e233 < 22000.0));
+                float _e236 = cloudDensity(p_13, (_e233 < 22000.0));
                 if ((_e236 > 0.002)) {
                     miss = 0;
                     float _e243 = _group_0_binding_0_fs.cl.w;
                     float sig = (_e236 * _e243);
-                    float _e245 = sunDepth(p_12);
+                    float _e245 = sunDepth(p_13);
                     float _e249 = _group_0_binding_0_fs.cl.w;
                     float od = (_e245 * _e249);
                     float _e255 = _group_0_binding_0_fs.cl.y;
                     float _e260 = _group_0_binding_0_fs.cl.z;
-                    float h_1 = ((p_12.y - _e255) / _e260);
+                    float h_1 = ((p_13.y - _e255) / _e260);
                     float ms = (((exp(-(od)) * phase.x) + ((0.5 * exp((-(od) * 0.3))) * phase.y)) + ((0.26 * exp((-(od) * 0.07))) * phase.z));
                     float powder = mix(1.0, (1.0 - exp(((-(od) * 2.0) - (sig * 90.0)))), (0.55 * (0.5 - (0.5 * mu_3))));
                     vec4 _e303 = _group_0_binding_0_fs.amb;

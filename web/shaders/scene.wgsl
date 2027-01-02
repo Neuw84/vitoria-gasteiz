@@ -341,7 +341,7 @@ struct FOut { @location(0) col: vec4f, @location(1) dist: f32 }
         let sd = normalize(u.sun.xyz + basis(u.sun.xyz, vec3f(rr * cos(2.0 * PI * r1.y), rr * sin(2.0 * PI * r1.y), 0.0)));
         let nl = dot(s.n, sd);
         if (nl > 0.0) {
-          direct = u.sunc.xyz * u.sun.w * 3.6 * nl * cloudShadow(p, u.sun.xyz);
+          direct = u.sunc.xyz * u.sun.w * 3.6 * nl * cloudShadow(p);
           if (direct.x > 0.002) { direct *= visible(o, sd, 16000.0, 110); }
         }
       }
@@ -372,7 +372,7 @@ struct FOut { @location(0) col: vec4f, @location(1) dist: f32 }
       // perspectiva aérea; la parte directa la recortan las nubes (rayos crepusculares)
       let air = sky(normalize(vec3f(rd.x, 0.03, rd.z))) * 0.85;
       var sh = 1.0;
-      if (fogd < 0.985) { sh = cloudShadow(ro + rd * (h.t * r2.x), u.sun.xyz); }   // de cerca la bruma no llega al 1,5 %: no merece el rayo
+      if (fogd < 0.985) { sh = cloudShadow(ro + rd * (h.t * r2.x)); }   // de cerca la bruma no llega al 1,5 %: no merece el rayo
       col = mix(mix(u.cl3.xyz * 0.55, air, mix(0.45, 1.0, sh) * (1.0 - 0.6 * u.cl.x * u.cl.x)), col, fogd);
     }
   }

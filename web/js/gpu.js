@@ -36,7 +36,7 @@ function layers(d) {
     { b: 10, fmt: 'rg8unorm', n: d.noiseN, data: d.noise, vol: true },
   ];
 }
-const GEO = ['rgba8unorm-srgb', 'rgba32float'], MAX_TILES = 512;   // G-buffer de la malla: foto | normal y distancia
+const GEO = ['rgba8unorm-srgb', 'rgba32float'], MAX_TILES = 512, SHADOW_N = 512;   // SHADOW_N: como en common.wgsl   // G-buffer de la malla: foto | normal y distancia
 const BPP = { r16uint: 2, r16float: 2, rgba8unorm: 4, r8unorm: 1, rg8unorm: 2 };
 
 class WebGPU {
@@ -48,12 +48,12 @@ class WebGPU {
     D.addEventListener('uncapturederror', (e) => console.error(e.error.message));
     this.canvas = canvas;
     const fmt = navigator.gpu.getPreferredCanvasFormat();
-    const [common, scene, clouds, display, blit, mesh] = await Promise.all(['common', 'scene', 'clouds', 'display', 'blit', 'mesh'].map((n) => shader(n + '.wgsl')));
+    const [common, scene, clouds, display, blit, mesh, shadow] = await Promise.all(['common', 'scene', 'clouds', 'display', 'blit', 'mesh', 'shadow'].map((n) => shader(n + '.wgsl')));
     const F = GPUShaderStage.FRAGMENT;
     const tex = (binding, sampleType = 'float', viewDimension = '2d') => ({ binding, visibility: F, texture: { sampleType, viewDimension } });
     this.sceneL = D.createBindGroupLayout({ entries: [
       { binding: 0, visibility: F, buffer: {} }, tex(1, 'uint', '2d-array'), tex(2, 'uint', '2d-array'),
-      ...[3, 4, 5, 6, 7, 8, 9].map((b) => tex(b)), tex(10, 'float', '3d'), { binding: 11, visibility: F, sampler: {} }, { binding: 12, visibility: F, sampler: {} }, tex(13), tex(14), tex(15, 'unfilterable-float'), tex(16)] });
+      ...[3, 4, 5, 6, 7, 8, 9].map((b) => tex(b)), tex(10, 'float', '3d'), { binding: 11, visibility: F, sampler: {} }, { binding: 12, visibility: F, sampler: {} }, tex(13), tex(14), tex(15, 'unfilterable-float'), tex(16), tex(17)] });
     this.dispL = D.createBindGroupLayout({ entries: [{ binding: 0, visibility: F, buffer: {} }, tex(1), tex(2), { binding: 3, visibility: F, sampler: {} }] });
     const pipe = (code, layout, targets) => {
       const module = D.createShaderModule({ code });
@@ -63,8 +63,8 @@ class WebGPU {
       });
     };
     const mrt = ['rgba16float', 'r16float'];
-    [this.pScene, this.pCloud, this.pDisp, this.pBlit] = await Promise.all([
-      pipe(common + scene, this.sceneL, mrt), pipe(common + clouds, this.sceneL, mrt), pipe(display, this.dispL, [fmt]), pipe(blit, 'auto', ['rgba8unorm-srgb'])]);
+    [this.pScene, this.pCloud, this.pShadow, this.pDisp, this.pBlit] = await Promise.all([
+      pipe(common + scene, this.sceneL, mrt), pipe(common + clouds, this.sceneL, mrt), pipe(common + shadow, this.sceneL, mrt), pipe(display, this.dispL, [fmt]), pipe(blit, 'auto', ['rgba8unorm-srgb'])]);
     const M = D.createShaderModule({ code: common + mesh }), V = GPUShaderStage.VERTEX;
     this.meshL = [
       D.createBindGroupLayout({ entries: [{ binding: 0, visibility: V, buffer: {} }, { binding: 20, visibility: V, buffer: { hasDynamicOffset: true, minBindingSize: 16 } },
@@ -174,7 +174,7 @@ class WebGPU {
   }
 
   /** i = índice de escritura (0/1); se lee del contrario. */
-  frame({ u, uc, ud, i, w, h, cw, ch, tiles }) {
+  frame({ u, uc, ud, i, w, h, cw, ch, tiles, shadow }) {
     const D = this.dev, r = 1 - i;
     D.queue.writeBuffer(this.u.scene, 0, u); D.queue.writeBuffer(this.u.cloud, 0, uc); D.queue.writeBuffer(this.u.disp, 0, ud);
     const S = this.slot('s' + i, w, h), Sp = this.slots['s' + r] ?? this.slot('s' + r, w, h);
@@ -183,10 +183,12 @@ class WebGPU {
       const p = e.beginRenderPass({ colorAttachments: views.map((view) => ({ view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] })) });
       p.setPipeline(pipeline); p.setBindGroup(0, group); p.draw(3); p.end();
     };
-    const group = (ubo, t7, hist) => D.createBindGroup({ layout: this.sceneL, entries: [
+    const Sh = this.slot('sh', SHADOW_N, SHADOW_N);   // sombra de nubes: solo se rehace cuando `shadow`
+    const group = (ubo, t7, hist, t17 = Sh.v[0]) => D.createBindGroup({ layout: this.sceneL, entries: [
       { binding: 0, resource: { buffer: ubo } }, ...[1, 2, 3, 4, 5, 6].map((b) => ({ binding: b, resource: this.tex[b] })), { binding: 7, resource: t7 },
       { binding: 8, resource: hist[0] }, { binding: 9, resource: hist[1] }, { binding: 10, resource: this.tex[10] }, { binding: 11, resource: this.lin }, { binding: 12, resource: this.rep }, { binding: 13, resource: this.tex[13] },
-      { binding: 14, resource: G[0] }, { binding: 15, resource: G[1] }, { binding: 16, resource: this.tex[16] }] });
+      { binding: 14, resource: G[0] }, { binding: 15, resource: G[1] }, { binding: 16, resource: this.tex[16] }, { binding: 17, resource: t17 }] });
+    if (shadow) pass(this.pShadow, Sh.v, group(this.u.scene, this.tex[7], Sp.v, this.tex[16]));   // no puede leerse a sí mismo
     pass(this.pScene, S.v, group(this.u.scene, this.tex[7], Sp.v));
     const C = this.slot('c' + i, cw, ch), Cp = this.slots['c' + r] ?? this.slot('c' + r, cw, ch);
     pass(this.pCloud, C.v, group(this.u.cloud, S.v[1], Cp.v));
@@ -221,7 +223,7 @@ class WebGL2 {
       for (let b = 1; b < 22; b++) { const l = g.getUniformLocation(p, `_group_0_binding_${b}_fs`); if (l) { g.uniform1i(l, binds.length); binds.push(b); } }
       return { p, binds };
     };
-    [this.pScene, this.pCloud, this.pDisp, this.pMesh] = await Promise.all(['scene', 'clouds', 'display', 'mesh'].map(prog));
+    [this.pScene, this.pCloud, this.pDisp, this.pMesh, this.pShadow] = await Promise.all(['scene', 'clouds', 'display', 'mesh', 'shadow'].map(prog));
     this.u = g.createBuffer(); this.ut = g.createBuffer(); this.vao = g.getParameter(g.VERTEX_ARRAY_BINDING);
     this.noMesh = !g.getExtension('EXT_color_buffer_float');   // la distancia necesita 32 bits
     this.aniso = g.getExtension('EXT_texture_filter_anisotropic');
@@ -328,8 +330,8 @@ class WebGL2 {
     return (this.slots[name] = s);
   }
 
-  frame({ u, uc, ud, i, w, h, cw, ch, tiles }) {
-    const g = this.g, r = 1 - i;
+  frame({ u, uc, ud, i, w, h, cw, ch, tiles, shadow }) {
+    const g = this.g, r = 1 - i, Sh = this.slot('sh', SHADOW_N, SHADOW_N);
     const S = this.slot('s' + i, w, h), Sp = this.slots['s' + r] ?? this.slot('s' + r, w, h);
     const C = this.slot('c' + i, cw, ch), Cp = this.slots['c' + r] ?? this.slot('c' + r, cw, ch);
     const pass = (p, fb, vw, vh, ubo, over) => {
@@ -339,8 +341,9 @@ class WebGL2 {
       g.drawArrays(g.TRIANGLES, 0, 3);
     };
     const G = this.geometry(tiles, u, w, h);
-    pass(this.pScene, S.fb, w, h, u, { 8: Sp.v[0], 9: Sp.v[1], 14: G[0], 15: G[1] });
-    pass(this.pCloud, C.fb, cw, ch, uc, { 7: S.v[1], 8: Cp.v[0], 9: Cp.v[1] });
+    if (shadow) pass(this.pShadow, Sh.fb, SHADOW_N, SHADOW_N, u, {});
+    pass(this.pScene, S.fb, w, h, u, { 8: Sp.v[0], 9: Sp.v[1], 14: G[0], 15: G[1], 17: Sh.v[0] });
+    pass(this.pCloud, C.fb, cw, ch, uc, { 7: S.v[1], 8: Cp.v[0], 9: Cp.v[1], 17: Sh.v[0] });
     ud[2] = 1;
     pass(this.pDisp, null, this.canvas.width, this.canvas.height, ud, { 1: S.v[0], 2: C.v[0] });
     const f = g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE, 0), t = performance.now(); g.flush(); this.pending++;

@@ -62,7 +62,8 @@ for (const k of ['dist', 'yaw', 'pitch']) if (q.has(k)) { start[k] = +q.get(k); 
 if (q.has('e')) { [start.x, start.z] = at(+q.get('e'), +q.get('n')); preset = true; }
 const FOV = 42 * rad;
 let W, R, mesh, view, n = 0, idx = 0, last = 0, prevView = null, moving = true, stillAt = 0, dirty = true, scale = 0.55, cost = 0, over = 0;
-let slow = false, canvasK = 0, canvasAt = 0;   // GPU modesta: 30 fps con más resolución; y lienzo ajustado a lo que se llega a calcular
+let slow = false, canvasK = 0, canvasAt = 0;
+const cloudMap = { baked: '', seen: '', at: 0 };   // mapa de sombras de nubes: qué datos tiene, cuáles se vieron por última vez y cuándo cambiaron   // GPU modesta: 30 fps con más resolución; y lienzo ajustado a lo que se llega a calcular
 
 function buildView(goal) {   // goal: vista a la que se dirige la cámara, para anclar los gestos
   const asp = innerWidth / innerHeight, ty = Math.tan(FOV / 2) * (asp < 1 ? Math.min(1.5, 1 / Math.sqrt(asp)) : 1), tx = ty * asp;
@@ -164,10 +165,17 @@ function draw(ts) {
   ]);
   // cuántas muestras previas se conservan: pocas en movimiento, todas en reposo
   U[31] = dirty && !turned ? 2 : moving ? (live ? 7 : 12) : n === 0 ? 2 : 400;
+  // Sombra de nubes: depende del sol, la capa y el viento. Mientras cambian (día animado, arrastre del reloj) cada píxel
+  // marcha por las nubes como siempre; cuando llevan 120 ms quietos se hornea el mapa y pasa a bastar una lectura.
+  const sk = [32, 33, 34, 56, 57, 58, 59, 60, 61].map((k) => U[k]).join();
+  if (sk !== cloudMap.seen) { cloudMap.seen = sk; cloudMap.at = ts; }
+  const shadow = sk !== cloudMap.baked && U[56] >= .01 && U[33] >= .01 && ts - cloudMap.at > 120;
+  if (shadow) cloudMap.baked = sk;
+  U[47] = sk === cloudMap.baked ? 1 : 0;
   UC.set(U); UC[40 + 4] = cw; UC[41 + 4] = ch; UC[3] = 2 * v.ty / ch;
   UC[63] = prevView ? (moving ? .14 : n === 0 ? .4 : 1 / (n + 1.5)) : 1;
   UD.set([S.mode, L.exposure, 0, T.hours, R.canvas.width, R.canvas.height, moving ? 1 : 0, 0]);
-  R.frame({ u: U, uc: UC, ud: UD, i: idx, w, h, cw, ch, tiles: mesh.list.map((k) => ({ tile: k.tile, o: k.o.map((c, i) => c - v.p[i]) })).sort((a, b) => Math.hypot(...a.o) - Math.hypot(...b.o)) });   // de cerca a lejos: la GPU descarta pronto lo tapado
+  R.frame({ u: U, uc: UC, ud: UD, i: idx, w, h, cw, ch, shadow, tiles: mesh.list.map((k) => ({ tile: k.tile, o: k.o.map((c, i) => c - v.p[i]) })).sort((a, b) => Math.hypot(...a.o) - Math.hypot(...b.o)) });   // de cerca a lejos: la GPU descarta pronto lo tapado
   if (R.ms) cost = lerp(cost || R.ms / (w * h), R.ms / (w * h) * (moving ? 1 : .8), .15);
   idx ^= 1; frameNo++; n++; prevView = v; dirty = false;
   overlay(ts);
