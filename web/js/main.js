@@ -133,7 +133,7 @@ function draw(ts) {
   let swap = mesh.update(view, innerHeight * Math.min(devicePixelRatio || 1, 1.5));   // teselas nuevas: se vuelve a acumular sin bajar la resolución
   let wood = [];   // árboles 3D junto a la cámara
   if (trees) {
-    const m = trees.update(view.p, touch ? 60 : 100, +(q.get('arboles') ?? (touch ? 0 : 120)));
+    const m = trees.update(view.p, touch ? 60 : 100, +(q.get('arboles') ?? (touch ? 0 : 250)));
     if (m) R.treeMask(m);
     wood = trees.list(view.p, view.f, R);
     if (m || wood.length !== trees.drawn) swap = true;

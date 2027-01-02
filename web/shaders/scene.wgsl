@@ -354,7 +354,7 @@ struct FOut { @location(0) col: vec4f, @location(1) dist: f32 }
       o = freeOrigin(p, s.n) + s.n * (foot * 0.5 + h.t * 0.0004);
       town = pix.w < 0.75 && !inCity(p.xz);
       if (pix.w > 0.19 && pix.w < 0.4) {   // hojas de un árbol 3D: toman el tono de su copa en la ortofoto, si ahí hay vegetación
-        let c = ortho(p.xz, 3.0);
+        let c = ortho(p.xz, 3.0) * vec3f(1.35, 1.22, 0.92);   // hacia el tono de las fotos de la malla, más claras y amarillas que la ortofoto
         let hi = max(c.x, max(c.y, c.z));
         let k = 0.7 * smoothstep(0.12, 0.3, (hi - min(c.x, min(c.y, c.z))) / max(hi, 0.02)) * step(c.z, c.y);
         s.alb = mix(s.alb, c * clamp(dot(s.alb, vec3f(0.3, 0.6, 0.1)) / 0.06, 0.45, 1.5), k);   // 0,06: luminancia media de una hoja en el atlas

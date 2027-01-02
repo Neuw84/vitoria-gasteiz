@@ -14,15 +14,19 @@ export const N = 256, STEP = 16;
 
 // shape: radio relativo de la copa según la altura t ∈ [0,1] dentro de ella. Orden: como `habit` en tools/bake.py.
 export const HABITS = [
-  { name: 'redondeado', base: .28, trunk: .72, shape: (t) => Math.sqrt(Math.max(0, 1 - (2 * t - .95) ** 2)), ang: [75, 18], rise: .25, n1: 26, n2: 7, leaf: .85, k: 4, twist: .12, green: '#3a5226', bark: '#5c4f42' },
-  { name: 'columnar', base: .12, trunk: 1, shape: (t) => .9 * Math.sin(Math.PI * Math.min(1, t * .85 + .12)) ** .6, ang: [28, 12], rise: .55, n1: 34, n2: 5, leaf: .6, k: 4, twist: .05, green: '#405a2b', bark: '#8b8b80' },
-  { name: 'cónico', base: .10, trunk: 1, shape: (t) => 1.02 - t, ang: [95, 55], rise: -.05, n1: 40, n2: 8, leaf: .7, k: 4, twist: .04, flat: 1, green: '#263f29', bark: '#4f4137' },
-  { name: 'péndulo', base: .30, trunk: .85, shape: (t) => .9 * Math.sqrt(Math.max(0, 1 - (1.7 * t - .6) ** 2)) + .1, ang: [55, 20], rise: .3, fall: .75, n1: 20, n2: 7, leaf: .5, k: 3, twist: .10, green: '#53682f', bark: '#cdcabe' },
+  { name: 'redondeado', base: .28, trunk: .72, shape: (t) => Math.sqrt(Math.max(0, 1 - (2 * t - .95) ** 2)), ang: [75, 18], rise: .25, n1: 26, n2: 7, leaf: .85, k: 4, twist: .12, green: '#56602c', bark: '#5c4f42' },
+  { name: 'columnar', base: .12, trunk: 1, shape: (t) => .9 * Math.sin(Math.PI * Math.min(1, t * .85 + .12)) ** .6, ang: [28, 12], rise: .55, n1: 34, n2: 5, leaf: .6, k: 4, twist: .05, green: '#5a6630', bark: '#8b8b80' },
+  { name: 'cónico', base: .10, trunk: 1, shape: (t) => 1.02 - t, ang: [95, 55], rise: -.05, n1: 40, n2: 8, leaf: .7, k: 4, twist: .04, flat: 1, green: '#33472b', bark: '#4f4137' },
+  { name: 'péndulo', base: .30, trunk: .85, shape: (t) => .9 * Math.sqrt(Math.max(0, 1 - (1.7 * t - .6) ** 2)) + .1, ang: [55, 20], rise: .3, fall: .75, n1: 20, n2: 7, leaf: .5, k: 3, twist: .10, green: '#6a7434', bark: '#cdcabe' },
 ];
 
-/** Malla de un árbol de referencia: vértices de 20 bytes (posición, uv del atlas, normal y sombreado) e índices. */
-export function tree(habit, seed) {
-  const P = HABITS[habit], R = rng(seed * 7919 + habit * 104729 + 13), r = (a = 1, b) => b === undefined ? (R() * 2 - 1) * a : a + R() * (b - a);
+/**
+ * Malla de un árbol de referencia: vértices de 20 bytes (posición, uv del atlas, normal y sombreado) e índices.
+ * `detail` reparte la misma copa en más hojas pequeñas (2, árboles grandes) o en menos y mayores (0,5, lejos).
+ */
+export function tree(habit, seed, detail = 1) {
+  const K = Math.sqrt(detail), P = { ...HABITS[habit] }; P.n1 = Math.round(P.n1 * K); P.n2 = Math.max(2, Math.round(P.n2 * K)); P.leaf /= K;
+  const R = rng(seed * 7919 + habit * 104729 + 13), r = (a = 1, b) => b === undefined ? (R() * 2 - 1) * a : a + R() * (b - a);
   const out = [], idx = [];
   const v = (p, n, uv, shade) => { out.push(p[0], p[1], p[2], uv[0], uv[1], n[0], n[1], n[2], shade); return out.length / 9 - 1; };
   const y0 = H0 * P.base, hc = H0 - y0, mid = [0, y0 + hc * .5, 0];
@@ -163,6 +167,11 @@ export class Trees {
         if (v > m[k]) m[k] = v;
       }
     }
+    // lo que el LiDAR da por arbolado junto a un árbol elegido es parte de su copa, aunque se salga del círculo
+    if (W.object) for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const k = (j * N + i) * 4;
+      if (m[k] > 0 && m[k] < 200 && W.object(ox + i + .5, oz + j + .5).kind === 'arbolado') m[k] = 200;
+    }
     this.tr = [ox, oz, y0, N];
     return m;
   }
@@ -174,9 +183,10 @@ export class Trees {
       if (o[0] * fw[0] + o[2] * fw[2] < -30) continue;
       if (Number.isNaN(this.y[t])) this.y[t] = this.world.ground(x, z);
       o[1] = this.y[t] - cam[1];
-      const u = hash(t), v = this.kind[t] * 4 + Math.floor(u * 4), a = hash(t + 7919) * 6.2832;
+      // nivel de detalle: los árboles grandes llevan más hojas y menores; a más de 45 m, un escalón menos
+      const u = hash(t), lv = (this.d[t] > 90 ? 2 : 1) - (Math.hypot(o[0], o[2]) > 45 ? 1 : 0), v = lv * 16 + this.kind[t] * 4 + Math.floor(u * 4), a = hash(t + 7919) * 6.2832;
       let tile = this.tiles.get(v);
-      if (!tile && !made) { made = true; tile = R.addTile({ ...tree(this.kind[t], v & 3), img: skin(this.kind[t]) }); this.tiles.set(v, tile); }
+      if (!tile && !made) { made = true; tile = R.addTile({ ...tree(this.kind[t], v & 3, [.4, 1, 2.2][lv]), img: skin(this.kind[t]) }); this.tiles.set(v, tile); }
       if (tile) out.push({ tile, kind: 3, o, s: [this.d[t] * .1 / D0, this.h[t] * .2 / H0, Math.cos(a), Math.sin(a)] });
     }
     return out;
