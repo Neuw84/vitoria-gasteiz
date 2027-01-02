@@ -32,7 +32,7 @@ function layers(d) {
     { b: 6, fmt: 'srgb', n: d.cityN, images: d.city },
     { b: 7, fmt: 'srgb', n: d.regN, images: d.reg },
     { b: 13, fmt: 'r16float', n: d.roofN, get data() { return toHalf(d.roofFull, d.meta.qz); } },
-    { b: 16, fmt: 'r8unorm', n: 512, data: d.mask },
+    { b: 16, fmt: 'r8unorm', n: 1280, data: d.mask },
     { b: 10, fmt: 'rg8unorm', n: d.noiseN, data: d.noise, vol: true },
   ];
 }
@@ -67,7 +67,7 @@ class WebGPU {
       pipe(common + scene, this.sceneL, mrt), pipe(common + clouds, this.sceneL, mrt), pipe(common + shadow, this.sceneL, mrt), pipe(display, this.dispL, [fmt]), pipe(blit, 'auto', ['rgba8unorm-srgb'])]);
     const M = D.createShaderModule({ code: common + mesh }), V = GPUShaderStage.VERTEX;
     this.meshL = [
-      D.createBindGroupLayout({ entries: [{ binding: 0, visibility: V, buffer: {} }, { binding: 20, visibility: V, buffer: { hasDynamicOffset: true, minBindingSize: 16 } },
+      D.createBindGroupLayout({ entries: [{ binding: 0, visibility: V, buffer: {} }, { binding: 20, visibility: V | GPUShaderStage.FRAGMENT, buffer: { hasDynamicOffset: true, minBindingSize: 16 } },
         tex(21), { binding: 22, visibility: F, sampler: {} }] })];
     this.pMesh = await D.createRenderPipelineAsync({
       layout: D.createPipelineLayout({ bindGroupLayouts: this.meshL }),
@@ -155,7 +155,7 @@ class WebGPU {
       const t = [...GEO, 'depth32float'].map((format, i) => this.dev.createTexture({ size: [w, h], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | (i < 2 ? GPUTextureUsage.TEXTURE_BINDING : 0) }));
       s = this.geo = { w, h, t, v: t.map((x) => x.createView()) };
     }
-    const U = new Float32Array(Math.max(tiles.length, 1) * 64); tiles.forEach((k, i) => U.set([...k.o, 1], i * 64));
+    const U = new Float32Array(Math.max(tiles.length, 1) * 64); tiles.forEach((k, i) => U.set([...k.o, k.kind], i * 64));
     this.dev.queue.writeBuffer(this.u.tiles, 0, U);
     const p = e.beginRenderPass({ colorAttachments: [0, 1].map((i) => ({ view: s.v[i], loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] })),
       depthStencilAttachment: { view: s.v[2], depthLoadOp: 'clear', depthStoreOp: 'discard', depthClearValue: 0 } });
@@ -302,7 +302,7 @@ class WebGL2 {
     g.clearBufferfv(g.COLOR, 0, [0, 0, 0, 0]); g.clearBufferfv(g.COLOR, 1, [0, 0, 0, 0]); g.clearBufferfv(g.DEPTH, 0, [0]);
     if (!tiles.length) return s.v;
     const p = this.pMesh, A = this.step ??= Math.max(256, g.getParameter(g.UNIFORM_BUFFER_OFFSET_ALIGNMENT)), U = new Float32Array(tiles.length * A / 4);
-    tiles.forEach((k, i) => U.set([...k.o, -1], i * A / 4));
+    tiles.forEach((k, i) => U.set([...k.o, -k.kind], i * A / 4));
     g.useProgram(p.p); g.enable(g.DEPTH_TEST); g.depthFunc(g.GREATER);
     g.bindBufferBase(g.UNIFORM_BUFFER, 0, this.u); g.bufferData(g.UNIFORM_BUFFER, u, g.DYNAMIC_DRAW);
     g.bindBuffer(g.UNIFORM_BUFFER, this.ut); g.bufferData(g.UNIFORM_BUFFER, U, g.DYNAMIC_DRAW);

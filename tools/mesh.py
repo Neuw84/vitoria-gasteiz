@@ -1,9 +1,10 @@
-"""Hornea la máscara de cobertura de la malla 3D Tiles de geoEuskadi.
+"""Hornea la máscara de cobertura de las mallas 3D Tiles de geoEuskadi.
 
 uso: python tools/mesh.py web/data
 
-La malla no se guarda: el navegador la pide por teselas (web/js/mesh.js). Aquí solo se
-calcula qué celdas de 32 m cubre, para que el relieve LiDAR no asome por delante de ella.
+Las mallas no se guardan: el navegador las pide por teselas (web/js/mesh.js). Aquí solo se
+calcula qué celdas de 32 m cubren, para que el relieve LiDAR no asome por delante de ellas:
+255 = malla urbana de Vitoria 2026, 128 = solo la malla de toda Euskadi de 2025.
 """
 import json
 import struct
@@ -15,13 +16,19 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from PIL import Image, ImageDraw
-from scipy.ndimage import binary_erosion, binary_fill_holes
+from pyproj import Transformer
+from scipy.ndimage import binary_closing, binary_erosion, binary_fill_holes
 
-from config import CITY
+from config import REGION
 
-ROOT = "https://www.geo.euskadi.eus/server/rest/services/3d_tiles_VITORIA_2026/3DTilesServer/tileset.json"
-SIZE, CELL = 512, 32.0   # 16 384 m centrados en la ciudad
-E0, N0 = CITY["x0"] + CITY["size"] / 2, CITY["y0"] + CITY["size"] / 2
+HOST = "https://www.geo.euskadi.eus"
+CITY = HOST + "/server/rest/services/3d_tiles_VITORIA_2026/3DTilesServer/tileset.json"
+ALL = HOST + "/cartografia/DatosDescarga/Cartografia_Basica/3DTiles/2025/tileset.json"
+CELL = 32.0
+SIZE = int(REGION["size"] / CELL)
+E0, N1 = REGION["x0"], REGION["y0"] + REGION["size"]   # esquina noroeste
+UTM = Transformer.from_crs(4978, 25830, always_xy=True)
+Y_UP = np.array([[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 0, 0, 1.0]])   # glTF (y arriba) → 3D Tiles (z arriba)
 
 
 def get(url):
@@ -37,7 +44,7 @@ def get(url):
 
 
 def level(node, url, origin, name):
-    """Nodos del nivel pedido con su origen UTM; sigue los tileset externos solo si hace falta."""
+    """Malla 2026: nodos del nivel pedido con su origen UTM; sigue los tileset externos solo si hace falta."""
     crs = node.get("extensions", {}).get("ESRI_crs", {})
     if "transform" in crs:
         origin = origin + np.array(crs["transform"][12:15])
@@ -53,6 +60,33 @@ def level(node, url, origin, name):
     return out
 
 
+def inside(box, m):
+    """¿Toca la región la caja de un nodo? (sus ocho esquinas, de geocéntricas a UTM)"""
+    b = np.array(box)
+    s = np.array([[i, j, k] for i in (-1, 1) for j in (-1, 1) for k in (-1, 1)])
+    c = (m @ np.c_[b[:3] + s @ b[3:].reshape(3, 3), np.ones(8)].T).T
+    e, n, _ = UTM.transform(c[:, 0], c[:, 1], c[:, 2])
+    return e.max() > E0 and e.min() < E0 + REGION["size"] and n.max() > N1 - REGION["size"] and n.min() < N1
+
+
+def level_ecef(node, url, m, name):
+    """Malla 2025: nodos del nivel pedido con su transformación acumulada a geocéntricas."""
+    if "transform" in node:
+        m = m @ np.array(node["transform"]).reshape(4, 4).T
+    if not inside(node["boundingVolume"]["box"], m):
+        return []
+    uri = (node.get("content") or {}).get("uri", "")
+    full = urllib.parse.urljoin(url, uri)
+    if f"/{name}/" in full and uri.endswith(".glb"):
+        return [(full, m)]
+    out = []
+    if uri.endswith(".json"):
+        out += level_ecef(json.loads(get(full))["root"], full, m, name)
+    for c in node.get("children", []):
+        out += level_ecef(c, url, m, name)
+    return out
+
+
 def triangles(glb):
     n = struct.unpack("<I", glb[12:16])[0]
     j, base = json.loads(glb[20:20 + n]), 28 + n
@@ -64,22 +98,35 @@ def triangles(glb):
         o = base + j["bufferViews"][a["bufferView"]].get("byteOffset", 0) + a.get("byteOffset", 0)
         return np.frombuffer(glb, t, a["count"] * width, o).reshape(-1, width)
 
-    return read(p["attributes"]["POSITION"], 3)[read(p["indices"], 1).reshape(-1, 3)]
+    own = np.array(j["nodes"][0].get("matrix", np.eye(4).ravel())).reshape(4, 4).T
+    return read(p["attributes"]["POSITION"], 3).astype(float), read(p["indices"], 1).reshape(-1, 3), own
+
+
+def paint(tiles, place):
+    img = Image.new("1", (SIZE, SIZE))
+    d = ImageDraw.Draw(img)
+    with ThreadPoolExecutor(8) as ex:
+        for (_, ref), glb in zip(tiles, ex.map(lambda t: get(t[0]), tiles)):
+            pos, idx, own = triangles(glb)
+            e, n = place(pos, ref, own)
+            px = np.stack([(e - E0) / CELL, (N1 - n) / CELL], -1)[idx]
+            for t in px:
+                d.polygon([tuple(v) for v in t], fill=1)
+    return np.array(img)
+
+
+def ecef(pos, m, own):
+    c = (m @ Y_UP @ own @ np.c_[pos, np.ones(len(pos))].T).T
+    return UTM.transform(c[:, 0], c[:, 1], c[:, 2])[:2]
 
 
 def main(out):
-    tiles = level(json.loads(get(ROOT))["root"], ROOT, np.zeros(3), "L6")
-    img = Image.new("1", (SIZE, SIZE))
-    d = ImageDraw.Draw(img)
-    with ThreadPoolExecutor(6) as ex:
-        for (_, o), glb in zip(tiles, ex.map(lambda t: get(t[0]), tiles)):
-            xy = triangles(glb)[..., :2] + o[:2]
-            px = np.stack([(xy[..., 0] - E0) / CELL + SIZE / 2, (N0 - xy[..., 1]) / CELL + SIZE / 2], -1)
-            for t in px:
-                d.polygon([tuple(v) for v in t], fill=1)
-    m = binary_erosion(binary_fill_holes(np.array(img)))   # solo celdas cubiertas por entero
-    Image.fromarray((m * 255).astype("uint8")).convert("1").save(f"{out}/malla.png", optimize=True)
-    print(f"{len(tiles)} teselas, {m.sum() * CELL**2 / 1e6:.1f} km² cubiertos")
+    city = level(json.loads(get(CITY))["root"], CITY, np.zeros(3), "L6")
+    m26 = binary_erosion(binary_fill_holes(paint(city, lambda p, o, _: (p[:, 0] + o[0], p[:, 1] + o[1]))))   # solo celdas cubiertas por entero
+    rest = level_ecef(json.loads(get(ALL))["root"], ALL, np.eye(4), "L7")
+    m25 = binary_erosion(binary_closing(paint(rest, ecef), border_value=1), iterations=2)   # sin rellenar huecos: Treviño lo es
+    Image.fromarray(np.where(m26, 255, np.where(m25, 128, 0)).astype("uint8")).save(f"{out}/malla.png", optimize=True)
+    print(f"{len(city)} + {len(rest)} teselas; {m26.sum() * CELL**2 / 1e6:.1f} km² de malla urbana y {(m25 & ~m26).sum() * CELL**2 / 1e6:.1f} km² más de la de 2025")
 
 
 if __name__ == "__main__":

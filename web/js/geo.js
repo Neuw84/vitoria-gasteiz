@@ -17,6 +17,18 @@ export function toLatLon(e, n) {
   d.forEach((v, i) => { lat += v * Math.sin(2 * (i + 1) * chi); });
   return { lat: lat / rad, lon: -3 + Math.atan2(Math.sinh(y), Math.cos(x)) / rad };
 }
+/** Geocéntricas ETRS89 (EPSG:4978) → [este, norte, altura sobre el elipsoide] en EPSG:25830 (Bowring y serie de Krüger, error < 1 cm). */
+export function fromEcef(x, y, z) {
+  const a = 6378137, f = 1 / 298.257222101, b = a * (1 - f), e2 = f * (2 - f), k0 = 0.9996, n_ = f / (2 - f);
+  const p = Math.hypot(x, y), th = Math.atan2(z * a, p * b);
+  const lat = Math.atan2(z + e2 / (1 - e2) * b * Math.sin(th) ** 3, p - e2 * a * Math.cos(th) ** 3), sl = Math.sin(lat);
+  const h = p / Math.cos(lat) - a / Math.sqrt(1 - e2 * sl * sl), lon = Math.atan2(y, x) + 3 * rad, e = Math.sqrt(e2);
+  const t = Math.sinh(Math.atanh(sl) - e * Math.atanh(e * sl)), xi = Math.atan2(t, Math.cos(lon)), eta = Math.atanh(Math.sin(lon) / Math.hypot(1, t));
+  const A = a / (1 + n_) * (1 + n_ ** 2 / 4 + n_ ** 4 / 64), al = [n_ / 2 - 2 * n_ ** 2 / 3 + 5 * n_ ** 3 / 16, 13 * n_ ** 2 / 48 - 3 * n_ ** 3 / 5, 61 * n_ ** 3 / 240];
+  let N = xi, E = eta;
+  al.forEach((v, i) => { const k = 2 * (i + 1); N += v * Math.sin(k * xi) * Math.cosh(k * eta); E += v * Math.cos(k * xi) * Math.sinh(k * eta); });
+  return [500000 + k0 * A * E, k0 * A * N, h];
+}
 const C = toLatLon(ORIGIN.e, ORIGIN.n);
 export const LAT = C.lat, LON = C.lon;
 export const CONV = Math.atan(Math.tan((LON + 3) * rad) * Math.sin(LAT * rad));   // convergencia de cuadrícula
