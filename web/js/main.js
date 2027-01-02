@@ -191,7 +191,7 @@ function draw(ts) {
   idx ^= 1; frameNo++; n++; prevView = v; dirty = false;
   overlay(ts);
   if (frameNo % 20 === 0) $('#stats').textContent = `${R.kind} · ${w}×${h} · ${R.ms.toFixed(0)} ms · ${moving ? 'en movimiento' : n + ' muestras'}${slow ? ' · 30 fps' : ''}${mesh.on ? ` · ${mesh.list.length} teselas 3D, ${(mesh.down / 1e6).toFixed(0)} MB` : ''}${saver ? ' · ahorro de memoria' : ''}`;
-  window.__map = { slow, canvasK, scale, still, frameNo, n, moving, kind: R.kind, ms: R.ms, w, h, tiles: mesh.list.length, trees: trees?.drawn ?? 0, loading: mesh.loading, levels: mesh.list.map((k) => k.lv).join(''), tol: mesh.tol, mem: mesh.bytes / 2 ** 20, budget: mesh.budget / 2 ** 20, saver, down: mesh.down };
+  window.__map = { slow, canvasK, scale, still, frameNo, n, moving, kind: R.kind, ms: R.ms, w, h, tiles: mesh.list.length, trees: trees?.drawn ?? 0, loading: mesh.loading, levels: mesh.list.map((k) => k.lv).join(''), tol: mesh.tol, mem: mesh.bytes / 2 ** 20, budget: mesh.budget / 2 ** 20, reach: mesh.reach, saver, down: mesh.down };
 }
 
 /** En el móvil, la ortofoto grande solo se carga si no están las fotos 3D que la tapan (ahorra unos 65 MB de GPU). */

@@ -238,8 +238,14 @@ fn sky(d: vec3f) -> vec3f {
   return L;
 }
 
+// Cielo visto desde debajo de las nubes: con cubierto total no llega el azul, tampoco por el horizonte.
+fn skyUnder(d: vec3f) -> vec3f {
+  let k = 0.92 * smoothstep(0.7, 1.0, u.cl.x) * (1.0 - smoothstep(u.cl.y - 200.0, u.cl.y + u.cl.z, u.cam.y));
+  return mix(sky(d), u.cl3.xyz * 0.6, k);
+}
+
 fn skyView(d: vec3f) -> vec3f {
-  var c = sky(d);
+  var c = skyUnder(d);
   let mu = dot(d, u.sun.xyz);
   c += u.sunc.xyz * u.sun.w * (smoothstep(0.99995, 0.99998, mu) * 60.0 + 0.5 * pow(max(mu, 0.0), 900.0));
   if (u.fw.w > 0.3 && d.y > 0.0) {

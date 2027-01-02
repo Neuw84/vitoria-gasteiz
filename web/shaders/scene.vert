@@ -94,7 +94,7 @@ vec3 yearColor(float y) {
     vec3 a_4 = vec3(0.36, 0.03, 0.1);
     vec3 b_4 = vec3(0.78, 0.16, 0.08);
     vec3 c_3 = vec3(0.95, 0.52, 0.1);
-    vec3 d_8 = vec3(0.9, 0.82, 0.42);
+    vec3 d_9 = vec3(0.9, 0.82, 0.42);
     vec3 e = vec3(0.2, 0.58, 0.6);
     vec3 f_1 = vec3(0.07, 0.2, 0.55);
     if ((t_2 < 1.0)) {
@@ -104,10 +104,10 @@ vec3 yearColor(float y) {
         return mix(b_4, c_3, (t_2 - 1.0));
     }
     if ((t_2 < 3.0)) {
-        return mix(c_3, d_8, (t_2 - 2.0));
+        return mix(c_3, d_9, (t_2 - 2.0));
     }
     if ((t_2 < 4.0)) {
-        return mix(d_8, e, (t_2 - 3.0));
+        return mix(d_9, e, (t_2 - 3.0));
     }
     return mix(e, f_1, (t_2 - 4.0));
 }

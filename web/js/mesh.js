@@ -103,11 +103,12 @@ const box = (n, v) => {   // distancia a la caja, o -1 si queda fuera de la vist
   return Math.hypot(...d.map((c, i) => Math.max(0, Math.abs(c) - n.r[i])));
 };
 
+const FAR = 60000;             // alcance sin recortar (m): toda la región
 const RESERVE = 8 * 2 ** 20;   // lo que puede ocupar una tesela que aún se está descargando
 export class Mesh {
   on = true; list = []; bytes = 0; loading = 0; down = 0; frame = 0; failed = false; key = ''; mask = null; sizes = new Map();
   constructor(R, touch, mb) {
-    this.R = R; this.budget = mb * 2 ** 20; this.base = this.tol = touch ? 22 : 14; this.slots = touch ? 4 : 6;
+    this.R = R; this.budget = mb * 2 ** 20; this.base = this.tol = touch ? 22 : 14; this.slots = touch ? 4 : 6; this.reach = this.span = FAR;
     const group = (more) => ({ o: [0, 0, 0], c: [0, 0, 0], r: [1e7, 1e7, 1e7], err: 1e9, lv: 99, add: true, uri: null, sub: null, kids: [], tile: null, state: 0, used: 0, ...more });
     this.root = group({ kids: [[CITY, [0, 0, 0]], [ALL, ONE]].map(([url, o]) => group({ sub: { url, o }, top: true })) });   // cada malla carga y falla por su cuenta
     R.onFull = () => { this.budget = Math.max(48 * 2 ** 20, Math.min(this.budget, this.bytes) * .7); };   // la GPU no da más de sí
@@ -122,14 +123,13 @@ export class Mesh {
   update(v, px) {
     if (!this.on || this.failed) { const c = this.list.length > 0; this.list = []; this.key = ''; this.release(); return c; }
     this.frame++;
-    if (v.p.some((c, i) => Math.abs(c - (this.at?.[i] ?? 1e9)) > .5)) { this.at = v.p; this.floor = this.base; }
+    if (v.p.some((c, i) => Math.abs(c - (this.at?.[i] ?? 1e9)) > .5)) { this.at = v.p; this.floor = this.base; this.span = FAR; }
     this.want = []; this.goal = []; this.k = px / (2 * v.ty);
     this.list = this.visit(this.root, v, true);
-    const poor = this.tol > this.base * 5; if (poor) this.list = [];   // no cabe un detalle digno: mejor el modelo LiDAR
     this.want.sort((a, b) => b.pri - a.pri);
     this.trim();
     for (const n of this.want) {
-      if (poor || this.loading >= this.slots) break;
+      if (this.loading >= this.slots) break;
       if (!n.sub && this.bytes + (this.loading + 1) * RESERVE > this.budget) break;   // primero hay que hacer sitio
       this.fetchNode(n);
     }
@@ -152,7 +152,7 @@ export class Mesh {
    */
   visit(n, v, ask) {
     if (n.m && (n.empty || (n.in ??= this.inside(n)))) return [];
-    const d = box(n, v); if (d < 0) return [];
+    const d = box(n, v); if (d < 0 || d > this.reach) return [];   // más allá del alcance, el modelo LiDAR
     n.pri = n.err * this.k / Math.max(d, 1);
     const fine = n.pri <= this.tol || (!n.kids.length && !n.sub), gap = () => Object.assign([], { hole: true });
     const below = (a) => { const out = n.kids.length ? [] : gap(); for (const k of n.kids) { const r = this.visit(k, v, a); out.push(...r); if (r.hole) out.hole = true; } return out; };
@@ -178,7 +178,7 @@ export class Mesh {
     catch (e) {
       n.tries = (n.tries ?? 0) + 1;
       if (n.top && n.tries > 2) { n.dead = true; this.failed = this.root.kids.every((k) => k.dead); console.warn('Malla 3D no disponible, se usa el modelo LiDAR:', e.message); }
-      else { n.state = 2; if (n.tries < 4) setTimeout(() => { n.state = 0; }, 1500 * 2 ** n.tries); }
+      else { n.state = 2; setTimeout(() => { n.state = 0; }, Math.min(1500 * 2 ** n.tries, 30000)); }   // con mala cobertura se sigue intentando
     } finally { this.loading--; }
   }
 
@@ -204,15 +204,19 @@ export class Mesh {
 
   /**
    * Mantiene la memoria bajo el límite. `goal` son las teselas del detalle elegido, estén o no cargadas: si no van a
-   * caber se rebaja el detalle; si caben pero falta sitio, se suelta el resto, primero lo que no se ve.
+   * caber se rebaja el detalle y, a partir de cierto punto, el alcance: lo lejano pesa casi igual por basto que sea, y lo
+   * que importa es lo que se tiene delante. Si caben pero falta sitio, se suelta el resto, primero lo que no se ve.
    */
   trim() {
     const have = this.goal.filter((n) => n.tile).length, limit = this.budget - RESERVE, mean = this.ready?.size ? this.bytes / this.ready.size : RESERVE / 4;
     const guess = (n) => { const s = this.sizes.get(n.lv + (n.m ? 100 : 0)); return s ? s[0] / s[1] : mean; };   // una tesela ocupa lo que las de su malla y nivel: de 0,3 a 20 MB
     const size = this.goal.reduce((s, n) => s + (n.tile?.bytes ?? guess(n)), 0);
     this.tight = size > this.budget * .5;
-    if (size > limit && (have * 4 >= this.goal.length || this.bytes > limit * .5)) this.floor = this.tol = Math.min(this.tol * 1.04, 400);
-    else if (size < limit * .65 && this.tol > this.floor) this.tol = Math.max(this.floor, this.tol * .97);   // `floor` evita oscilar con la cámara quieta
+    if (size > limit && (have * 4 >= this.goal.length || this.bytes > limit * .5)) {
+      if (this.tol < this.base * 4) this.floor = this.tol = Math.min(this.tol * 1.04, this.base * 4); else this.span = this.reach = Math.max(30, Math.min(this.reach, 8000) * .96);
+    } else if (size < limit * .65) {   // `floor` y `span` evitan oscilar con la cámara quieta
+      if (this.reach < this.span) this.reach = Math.min(this.span, this.reach * 1.03); else if (this.tol > this.floor) this.tol = Math.max(this.floor, this.tol * .97);
+    }
     const room = this.goal.some((n) => !n.tile && !n.state) ? RESERVE * (this.loading + 1) : 0;
     if (this.bytes + room <= this.budget) return;
     const shown = new Set(this.list), old = [...this.ready].filter((n) => n.used < this.frame).sort((a, b) => shown.has(a) - shown.has(b) || a.used - b.used);
