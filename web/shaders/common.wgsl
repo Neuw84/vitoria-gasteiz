@@ -15,7 +15,7 @@ struct Uniforms {
   sun: vec4f,   // dirección al sol, w = intensidad
   sunc: vec4f,  // color del sol, w = turbidez
   amb: vec4f,   // luz media del cielo, w = bruma (1/m)
-  res: vec4f,   // ancho, alto, 1 si la cámara está quieta, calidad
+  res: vec4f,   // ancho, alto, 1 si la cámara está quieta, 1 si el mapa de sombras de nubes está al día
   sol: vec4f,   // sin(lat)sin(dec), cos(lat)cos(dec), ángulo horario del orto, sin(dec)
   sol2: vec4f,  // cos(dec), sin(lat), cos(lat), convergencia de la cuadrícula
   cl: vec4f,    // nubes: cobertura 0-1, cota de la base, espesor, extinción (1/m)
@@ -40,6 +40,7 @@ struct Uniforms {
 @group(0) @binding(14) var tPix: texture_2d<f32>;        // malla 3D rasterizada: foto
 @group(0) @binding(15) var tGeo: texture_2d<f32>;        // normal y distancia (0 = sin malla)
 @group(0) @binding(16) var tMask: texture_2d<f32>;       // celdas de 32 m cubiertas por la malla
+@group(0) @binding(17) var tShadow: texture_2d<f32>;     // sombra de las nubes (ver shadowBox)
 
 const CITY_HALF = 4096.0;
 const REG_MIN = vec2f(-20096.0, -22864.0);   // esquina noroeste de la región respecto al centro
@@ -266,11 +267,28 @@ fn cloudDensity(p: vec3f, fine: bool) -> f32 {
   return d * mix(0.55, 1.25, h);
 }
 
-fn cloudShadow(p: vec3f, d: vec3f) -> f32 {   // transmitancia de la capa vista desde el suelo
-  if (u.cl.x < 0.01 || d.y < 0.01) { return 1.0; }
+fn cloudRay(p: vec3f, d: vec3f) -> f32 {   // transmitancia de la capa hacia d
   let t0 = max(u.cl.y - p.y, 0.0) / d.y;
   let seg = u.cl.z / d.y;
   var s = 0.0;
   for (var i = 0.12; i < 0.9; i += 0.19) { s += cloudDensity(p + d * (t0 + seg * i), false); }
   return mix(1.0, exp(-s * 0.19 * min(seg, u.cl.z * 2.5) * u.cl.w * 0.2), 0.94);
+}
+
+// Mapa de sombras de nubes. La sombra en un punto solo depende de por dónde cruza la base de la capa su rayo al sol,
+// así que se guarda en 2D (shadow.wgsl). main.js lo hornea cuando el sol, la cobertura y el viento dejan de cambiar.
+const SHADOW_N = 512.0;
+fn shadowBox() -> vec3f {   // centro xz y lado del cuadrado que cubre el mapa, a la cota de la base
+  let k = u.sun.xz / max(u.sun.y, 0.01);
+  return vec3f(REG_MIN + 0.5 * REG_SIZE + k * (u.cl.y - 950.0), min(REG_SIZE + 1100.0 * max(abs(k.x), abs(k.y)) + 400.0, 2.5 * REG_SIZE));   // terreno entre 400 y 1500 m
+}
+
+fn cloudShadow(p: vec3f) -> f32 {   // transmitancia de las nubes hacia el sol
+  if (u.cl.x < 0.01 || u.sun.y < 0.01) { return 1.0; }
+  if (u.res.w > 0.5 && p.y < u.cl.y) {
+    let box = shadowBox();
+    let uv = (p.xz + u.sun.xz * ((u.cl.y - p.y) / u.sun.y) - box.xy) / box.z + 0.5;
+    if (max(abs(uv.x - 0.5), abs(uv.y - 0.5)) < 0.49) { return textureSampleLevel(tShadow, sLin, uv, 0.0).x; }
+  }
+  return cloudRay(p, u.sun.xyz);   // mapa sin hornear, punto por encima de la base o fuera del mapa (sol muy bajo)
 }

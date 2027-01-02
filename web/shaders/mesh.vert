@@ -160,6 +160,14 @@ float remap(float v_1, float a_1, float b_1) {
     return clamp(((v_1 - a_1) / (b_1 - a_1)), 0.0, 1.0);
 }
 
+vec3 shadowBox() {
+    vec4 _e2 = _group_0_binding_0_vs.sun;
+    float _e7 = _group_0_binding_0_vs.sun.y;
+    vec2 k_2 = (_e2.xz / vec2(max(_e7, 0.01)));
+    float _e18 = _group_0_binding_0_vs.cl.y;
+    return vec3((vec2(384.0, -2384.0) + (k_2 * (_e18 - 950.0))), min(((40960.0 + (1100.0 * max(abs(k_2.x), abs(k_2.y)))) + 400.0), 102400.0));
+}
+
 void main() {
     vec3 p = _p2vs_location0;
     vec2 uv = _p2vs_location1;

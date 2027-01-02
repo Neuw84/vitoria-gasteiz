@@ -14,7 +14,7 @@ web/                 sitio estático, sin build ni dependencias; es lo que se pu
   js/data.js         descarga, descompresión y pirámide de máximos
   js/geo.js          UTM ↔ geográficas, posición del sol, consultas de altura y sol en CPU
   js/weather.js      Euskalmet (día) y Open-Meteo (horas) → parámetros del cielo
-  shaders/*.wgsl     FUENTE de los shaders (common + scene, common + clouds, common + mesh, display, blit)
+  shaders/*.wgsl     FUENTE de los shaders (common + scene, common + clouds, common + shadow, common + mesh, display, blit)
   shaders/*.{vert,frag}  GENERADOS por tools/build_shaders.sh: no editar a mano
   data/              capas horneadas (GENERADAS por tools/)
 tools/               download.py → bake.py → orto.py, bake_noise.py y mesh.py; config.py fija la extensión; publish.sh prepara el despliegue
@@ -80,7 +80,9 @@ La atribución es obligatoria y debe seguir visible en el menú de la aplicació
 
 **Raymarching jerárquico** (`march` en `common.wgsl`). Recorre una pirámide de máximos (*maximum mipmaps*): en el vacío sube de nivel y salta kilómetros, cerca de algo baja y termina en bisección. Ese salto hace de *culling*: no se evalúa lo que está fuera de la vista, tapado o vacío. La pirámide debe ser conservadora (máximo 3×3 más el margen del filtro) o aparecerán agujeros.
 
-**Luz.** Un rayo al disco solar real (0,53°) por muestra, con penumbra física; un rayo coseno para cielo y primer rebote; dispersión Rayleigh/Mie analítica. Las nubes dan sombra al suelo.
+**Luz.** Un rayo al disco solar real (0,53°) por muestra, con penumbra física; un rayo coseno para cielo y primer rebote; dispersión Rayleigh/Mie analítica.
+
+**Sombra de las nubes** (`shadow.wgsl`, `cloudShadow`). La sombra en un punto solo depende de por dónde cruza la base de la capa su rayo al sol, así que se guarda en un mapa 2D de 512² (`shadowBox` lo centra según el sol) y cada píxel hace una lectura en vez de marchar por el ruido 3D. Mientras el sol, la capa o el viento cambian (día animado, arrastre del reloj) se marcha como antes, porque rehacer el mapa en cada fotograma cuesta más de lo que ahorra a baja resolución; cuando llevan 120 ms quietos, `main.js` lo hornea (`cloudMap`) y avisa al shader con `res.w`. Por encima de la base, o fuera del mapa con el sol muy bajo, se marcha como antes (`cloudRay`).
 
 **Acumulación temporal.** En movimiento se reproyecta el historial validado por distancia, con filtro Catmull-Rom de 5 muestras acotado al entorno (el bilineal emborrona y aclara las sombras); en reposo converge a 256 muestras (160 en táctil) y **deja de dibujar** para ahorrar batería.
 
@@ -89,6 +91,7 @@ La atribución es obligatoria y debe seguir visible en el menú de la aplicació
 - *Lienzo:* el revelado corre a la resolución del lienzo, así que este se reduce a lo que la escena llega a calcular en reposo (`canvasK`).
 - *Rayos:* el paso mínimo de la luz rebotada es 2 m (`near` en `march`; 0,9 m para vista y sombras); los rayos que nacen en una superficie empiezan en la hoja de la pirámide.
 - *Malla:* las teselas se dibujan de cerca a lejos.
+- *Nubes:* su sombra va precalculada en un mapa (ver «Sombra de las nubes»).
 
 **Nubes volumétricas** (`clouds.wgsl`), con el aspecto de Ace Combat 7 como referencia: Perlin-Worley 3D erosionado, Beer-Lambert, Henyey-Greenstein de doble lóbulo, dispersión múltiple por octavas, zancada larga en vacío y cirros. La cobertura sigue la predicción por horas de Open-Meteo (`hours` y `skyAt` en `weather.js`): nubes bajas y medias en la capa volumétrica, altas en los cirros. Si falla, vale el símbolo diario de Euskalmet; si el usuario mueve los controles, manda él hasta que cambie de día o pulse «Ahora».
 
