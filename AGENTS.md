@@ -45,6 +45,7 @@ Parámetros de URL para depurar: `gpu=webgl2`, `q=hd|lite`, `d=AAAA-MM-DD`, `t=m
 | Edificios, calles y árboles con fotos reales | Malla 3D de Vitoria 2026 (3D Tiles 1.1), geoEuskadi | `geo.euskadi.eus/…/3d_tiles_VITORIA_2026/3DTilesServer`, con CORS, sin clave, en cada visita | CC BY 4.0 (aviso general del portal; el servicio no trae metadatos propios) |
 | Campos, montes y pueblos de los alrededores con fotos reales | Malla 3D de toda Euskadi 2025 (3D Tiles 1.1), geoEuskadi | `geo.euskadi.eus/cartografia/DatosDescarga/Cartografia_Basica/3DTiles/2025/tileset.json`, con CORS, sin clave, en cada visita | CC BY 4.0 (aviso general del portal) |
 | Edificios: huella, año, plantas, altura | Edificios INSPIRE, Catastro de Álava (DFA) | WFS `geo.araba.eus/WFS_INSPIRE_BU` | CC BY 4.0 |
+| Árboles de calle y parque: posición, especie, altura y copa por rangos | Arbolado urbano 2026, Ayuntamiento de Vitoria-Gasteiz (143 172 puntos) | `.7z` con shapefile en `vitoria-gasteiz.org/docs/j34/catalogo/02/44/arboladourbano26.7z`, sin CORS: se hornea | CC BY 4.0 |
 | Ríos, embalses y lagunas | BTA 1:5000 Hidrografía, geoEuskadi | ZIP en `geo.euskadi.eus/cartografia/DatosDescarga` | CC BY 4.0 |
 | Terreno de los alrededores, 5 m | MDT05, IGN | WCS `servicios.idee.es/wcs-inspire/mdt` | CC BY 4.0 scne.es |
 | Altura de la vegetación, 2,5 m | MDSnV 1.ª cobertura, IGN | WCS `wcs-mds.idee.es/mds` | CC BY 4.0 scne.es |
@@ -54,7 +55,7 @@ Parámetros de URL para depurar: `gpu=webgl2`, `q=hd|lite`, `d=AAAA-MM-DD`, `t=m
 
 Por qué el IGN fuera de la ciudad: el LiDAR vasco no cubre Treviño (Burgos). Los dos modelos coinciden con 4 mm de desfase mediano.
 
-Otras fuentes estudiadas: Gaussian Splatting urbano 2026 de geoEuskadi (sin evaluar), API REST de Euskalmet (exige clave, no apta aquí), Copernicus DEM y Overture/OSM (peores o con ODbL), Catastro nacional (no cubre Álava).
+Otras fuentes estudiadas: Gaussian Splatting urbano 2026 de geoEuskadi (`tiles.arcgis.com/…/VITORIA_2026_GS/3DTilesServer`, SPZ, gaussianas de ~24 cm sin normales: mejores árboles que la malla pero fachadas más borrosas, sin forma de quitar las sombras grabadas y caro de ordenar en móvil; descartado), API REST de Euskalmet (exige clave, no apta aquí), Copernicus DEM y Overture/OSM (peores o con ODbL), Catastro nacional (no cubre Álava).
 
 La atribución es obligatoria y debe seguir visible en el menú de la aplicación.
 
@@ -104,7 +105,7 @@ La atribución es obligatoria y debe seguir visible en el menú de la aplicació
 
 **Fachadas sin malla.** Procedurales (no son fotos), según año y plantas del Catastro y orientación horneada del muro más próximo.
 
-**Horneado.** Cubiertas: filtro de Kuwahara con planos multiescala, que quita ruido LiDAR y conserva cumbreras. Ortofoto: se estima el sol del vuelo correlando sombras simuladas con píxeles oscuros, y se reiluminan. Compresión: predictor de gradiente + gzip, que el navegador descomprime de forma nativa.
+**Horneado.** Arbolado: el LiDAR se voló sin hoja y las copas salen porosas, así que se cierran (5 m) antes de la apertura que quita farolas y cables; los árboles del inventario municipal que aun así no aparecen (jóvenes, copa estrecha; 48 000 de 117 000) se estampan como cúpulas con la altura y la copa de su rango (`inventory` en `bake.py`). Cubiertas: filtro de Kuwahara con planos multiescala, que quita ruido LiDAR y conserva cumbreras. Ortofoto: se estima el sol del vuelo correlando sombras simuladas con píxeles oscuros, y se reiluminan. Compresión: predictor de gradiente + gzip, que el navegador descomprime de forma nativa.
 
 **Cámara** (`camera.js`). Muelles amortiguados en forma cerrada (Juckett/Holden), independientes del framerate; inercia proyectada al soltar; goma elástica y rebote subamortiguado en los límites; vuelos por la trayectoria óptima de van Wijk y Nuij (2003); empuje suave para no atravesar edificios. Respeta `prefers-reduced-motion`.
 

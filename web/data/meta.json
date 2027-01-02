@@ -1,1 +1,1 @@
-{"city": {"x0": 521600, "y0": 4740000, "size": 8192}, "region": {"x0": 505600, "y0": 4726000, "size": 40960}, "base": 150.0, "qz": 0.05, "qtree": 0.2, "sdfk": 32, "attribution": "geoEuskadi (Gobierno Vasco) · Catastro de Álava (DFA) · PNOA e IGN (scne.es), CC BY 4.0"}
+{"city": {"x0": 521600, "y0": 4740000, "size": 8192}, "region": {"x0": 505600, "y0": 4726000, "size": 40960}, "base": 150.0, "qz": 0.05, "qtree": 0.2, "sdfk": 32, "attribution": "geoEuskadi (Gobierno Vasco) · Catastro de Álava (DFA) · Ayuntamiento de Vitoria-Gasteiz · PNOA e IGN (scne.es), CC BY 4.0"}

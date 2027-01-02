@@ -6,7 +6,7 @@ Salidas (norte arriba, todas con gradiente 2D + gzip salvo las ortofotos):
   city_dtm   2048² u16  terreno, 4 m/px, cota = BASE + v*0.05
   city_roof  4096² u16  altura de cubierta sobre el terreno (×0.05 m), 2 m/px
   city_roof_hd 8192² igual a 1 m/px, para calidad alta
-  city_obj   4096² rgba orientación de fachada, árbol (×0.2 m), año-1800 | agua fuera de edificio, plantas
+  city_obj   4096² rgba orientación de fachada, árbol (×0.2 m; LiDAR más inventario municipal), año-1800 | agua fuera de edificio, plantas
   city_sdf   8192² u8   distancia con signo a la huella del edificio, 1 m/px, (v-128)/32 m
   reg_dtm    2048² u16  terreno, 20 m/px
   reg_cov    2048² rg   vegetación (×0.2 m), agua
@@ -155,6 +155,45 @@ def facades(feats, top, x0):
     return im[tuple(idx)][::2, ::2]
 
 
+RANGE = {"< 3": 2.5, "1 - 3": 2, "3 - 5": 4, "5 - 8": 6.5, "8 - 12": 10, "12 - 16": 14, "> 16": 18,
+         "12 - 18": 15, "18 - 25": 21.5, "25 - 30": 27.5, "30 - 35": 32.5}
+
+
+def inventory(tree, box):
+    """Añade los árboles del inventario municipal que el LiDAR no recoge (jóvenes o de copa estrecha).
+
+    La altura y el diámetro de copa vienen en rangos: se toma el centro y se estampa una cúpula.
+    """
+    path = f"{RAW}/arbolado/arboladourbano26"
+    if not os.path.exists(path + ".shp"):
+        log("sin inventario de arbolado: solo LiDAR")
+        return tree
+    n, pts = box["size"], []
+    for sr in shapefile.Reader(path, encoding="utf-8", encodingErrors="replace").iterShapeRecords():
+        q = sr.record
+        h, d = RANGE.get(q["ALTUR_TOTA"]), RANGE.get(q["DIAME_COPA"])
+        if q["PRESENCIA"] != "SI" or not sr.shape.points or not (h or d):
+            continue
+        x, y = sr.shape.points[0]
+        i, j = int(x - box["x0"]), int(box["y0"] + n - y)
+        if 20 <= i < n - 20 and 20 <= j < n - 20:
+            pts.append((j, i, h or 2 + 1.1 * d, d or .55 * h))
+    j, i, h, d = np.array(pts).T
+    j, i = j.astype(int), i.astype(int)
+    miss = ndi.maximum_filter(tree, 5)[j, i] < 1.8
+    out = tree.copy()
+    for rad in np.unique(np.ceil(d[miss] / 2)).astype(int):
+        s = miss & (np.ceil(d / 2) == rad)
+        for dj in range(-rad, rad + 1):
+            for di in range(-rad, rad + 1):
+                k = 1 - (dj * dj + di * di) / (d[s] / 2 + .5) ** 2
+                ok = k > 0
+                np.maximum.at(out, (j[s][ok] + dj, i[s][ok] + di), h[s][ok] * (.45 + .55 * np.sqrt(k[ok])))
+    log("arbolado: %d árboles en el inventario, %d añadidos porque no están en el LiDAR; celdas con árbol %.3f → %.3f"
+        % (len(j), miss.sum(), (tree > 0).mean(), (out > 0).mean()))
+    return out
+
+
 def water(box, n):
     shp = []
     bb = [box["x0"], box["y0"], box["x0"] + box["size"], box["y0"] + box["size"]]
@@ -252,9 +291,13 @@ def main():
     roof2 = block(roof, 2)
     idn = ids_near[::2, ::2] * dil[::2, ::2]
     # --- arbolado y otros objetos fuera de las huellas
-    tree = np.where(ndi.binary_dilation(ids > 0, iterations=1), 0, np.clip(nd, 0, 50))
-    tree = ndi.grey_opening(tree, 3)
+    # El LiDAR se voló sin hoja: las copas salen porosas (celdas a 0 m junto a otras a 15 m) y una apertura
+    # sola las borraba. El cierre previo tapa esos poros; la apertura sigue quitando farolas y cables.
+    near = ndi.binary_dilation(ids > 0, iterations=1)
+    tree = np.where(near, 0, np.clip(nd, 0, 50))
+    tree = ndi.grey_opening(np.where(near, 0, ndi.grey_closing(tree, 5)), 3)
     tree[tree < 1.8] = 0
+    tree = np.where(near, 0, inventory(tree, c))
     tree2 = block(tree, 2, np.max) * .5 + block(tree, 2) * .5
     tree2 *= np.kron(w > .05, np.ones((2, 2)))
     wat = water(c, 4096)
