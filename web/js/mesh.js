@@ -169,6 +169,9 @@ export class Mesh {
     return below(false);   // al alejarse, sirve el detalle que ya estaba cargado
   }
 
+  /** Vuelve a intentar las ramas que se dieron por perdidas. */
+  retry() { for (const k of this.root?.kids ?? []) if (k.dead) { k.dead = false; k.tries = 0; k.state = 0; } this.failed = false; this.key = ''; }
+
   async job(n, f) {
     this.loading++; n.state = 1;
     try { await f(); n.state = 0; n.tries = 0; }
