@@ -65,7 +65,7 @@ La atribución es obligatoria y debe seguir visible en el menú de la aplicació
 
 **Geometría sin triángulos.** La escena es un campo de alturas: terreno + cubierta si la SDF de huellas es positiva, o + arbolado si no. La SDF bilineal da muros nítidos por debajo del texel.
 
-**Malla fotogramétrica** (`mesh.js`, `mesh.wgsl`). Es la excepción a lo anterior: un pase previo rasteriza las teselas a un G-buffer (foto, normal, distancia) con el mismo jitter que los rayos, y `scene.wgsl` lo usa como impacto primario. Sol, sombras, cielo y rebote se siguen trazando contra el campo de alturas LiDAR; `freeOrigin` saca el origen del rayo de ese campo, que difiere ~1 m de la malla.
+**Malla fotogramétrica** (`mesh.js`, `mesh.wgsl`). Es la excepción a lo anterior: un pase previo rasteriza las teselas a un G-buffer (foto, normal, distancia) con el mismo jitter que los rayos, y `scene.wgsl` lo usa como impacto primario. Si todo el tramo del rayo cae dentro de la cobertura (`meshSpan`), ni se traza el rayo principal contra el LiDAR. Sol, sombras, cielo y rebote se siguen trazando contra el campo de alturas LiDAR; `freeOrigin` saca el origen del rayo de ese campo, que difiere ~1 m de la malla.
 - *Detalle:* error geométrico proyectado en pantalla, reemplazo padre→hijos, descarte por frustum, una tesela demasiado basta cede el sitio al modelo LiDAR, y límite de memoria (ver «Memoria»).
 - *Cobertura:* 57 km². `data/malla.png` marca las celdas cubiertas; fuera de ellas, o si el servicio falla, se ve el modelo LiDAR con fachadas procedurales.
 - *Altura:* se baja 0,45 m (desfase mediano con el LiDAR en zonas llanas).
@@ -81,7 +81,13 @@ La atribución es obligatoria y debe seguir visible en el menú de la aplicació
 
 **Luz.** Un rayo al disco solar real (0,53°) por muestra, con penumbra física; un rayo coseno para cielo y primer rebote; dispersión Rayleigh/Mie analítica. Las nubes dan sombra al suelo.
 
-**Acumulación temporal.** En movimiento se reproyecta el historial validado por distancia; en reposo converge a 256 muestras (160 en táctil) y **deja de dibujar** para ahorrar batería. La resolución se adapta al coste medido de la GPU.
+**Acumulación temporal.** En movimiento se reproyecta el historial validado por distancia, con filtro Catmull-Rom de 5 muestras acotado al entorno (el bilineal emborrona y aclara las sombras); en reposo converge a 256 muestras (160 en táctil) y **deja de dibujar** para ahorrar batería.
+
+**Rendimiento.** Se prefiere nitidez a fluidez. Medido con SwiftShader en una vista de calle con malla: luz rebotada ~40 % del sombreado, rayo principal ~30 %, sol ~12 %, sombras de nubes ~10 %.
+- *Resolución adaptativa:* según el coste medido por píxel. Si a 60 fps no se llega a media resolución, se pasa a 30 fps con un 36 % más por eje (`slow`).
+- *Lienzo:* el revelado corre a la resolución del lienzo, así que este se reduce a lo que la escena llega a calcular en reposo (`canvasK`).
+- *Rayos:* el paso mínimo de la luz rebotada es 2 m (`near` en `march`; 0,9 m para vista y sombras); los rayos que nacen en una superficie empiezan en la hoja de la pirámide.
+- *Malla:* las teselas se dibujan de cerca a lejos.
 
 **Nubes volumétricas** (`clouds.wgsl`), con el aspecto de Ace Combat 7 como referencia: Perlin-Worley 3D erosionado, Beer-Lambert, Henyey-Greenstein de doble lóbulo, dispersión múltiple por octavas, zancada larga en vacío y cirros. La cobertura sale de las octas de Euskalmet.
 

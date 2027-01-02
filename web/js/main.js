@@ -62,6 +62,7 @@ for (const k of ['dist', 'yaw', 'pitch']) if (q.has(k)) { start[k] = +q.get(k); 
 if (q.has('e')) { [start.x, start.z] = at(+q.get('e'), +q.get('n')); preset = true; }
 const FOV = 42 * rad;
 let W, R, mesh, view, n = 0, idx = 0, last = 0, prevView = null, moving = true, stillAt = 0, dirty = true, scale = 0.55, cost = 0, over = 0;
+let slow = false, canvasK = 0, canvasAt = 0;   // GPU modesta: 30 fps con más resolución; y lienzo ajustado a lo que se llega a calcular
 
 function buildView(goal) {   // goal: vista a la que se dirige la cámara, para anclar los gestos
   const asp = innerWidth / innerHeight, ty = Math.tan(FOV / 2) * (asp < 1 ? Math.min(1.5, 1 / Math.sqrt(asp)) : 1), tx = ty * asp;
@@ -134,8 +135,16 @@ function draw(ts) {
 
   // resolución adaptativa: se mide el coste real por píxel de la GPU
   const dpr = Math.min(devicePixelRatio || 1, saver ? 1.25 : 2), full = innerWidth * innerHeight;
-  if (cost && moving) scale = clamp(lerp(scale, Math.sqrt((touch ? 17 : 15) / cost / full), .12), .3, Math.min(dpr, 1.25));
+  if (cost && moving) {
+    // Si a 60 fps no se llega ni a media resolución, se prefiere nitidez: 30 fps con un tercio más de resolución por eje
+    const s60 = Math.sqrt((touch ? 17 : 15) / cost / full);
+    if (s60 < .5) slow = true; else if (s60 > .66) slow = false;
+    scale = clamp(lerp(scale, s60 * (slow ? 1.36 : 1), .12), .3, Math.min(dpr, 1.25));
+  }
   const still = cost ? clamp(Math.sqrt(95 / cost / full), Math.min(scale * 1.15, dpr), dpr) : dpr * .8;
+  // El revelado corre a la resolución del lienzo: si la escena no va a llegar a ella, un lienzo mayor solo gasta GPU
+  const wantK = cost ? clamp(Math.ceil(still * 4) / 4, 1, dpr) : canvasK;
+  if (!moving && (wantK > canvasK || wantK <= canvasK - .5) && ts - canvasAt > 4000) { canvasK = wantK; canvasAt = ts; resize(); }
   const sc = q.has('scale') ? +q.get('scale') : moving ? scale : Math.round(still * 8) / 8;
   const w = Math.max(64, Math.round(innerWidth * sc / 8) * 8), h = Math.max(64, Math.round(innerHeight * sc / 8) * 8);
   const cs = moving ? .6 : .85, cw = Math.round(w * cs), ch = Math.round(h * cs);
@@ -158,12 +167,12 @@ function draw(ts) {
   UC.set(U); UC[40 + 4] = cw; UC[41 + 4] = ch; UC[3] = 2 * v.ty / ch;
   UC[63] = prevView ? (moving ? .14 : n === 0 ? .4 : 1 / (n + 1.5)) : 1;
   UD.set([S.mode, L.exposure, 0, T.hours, R.canvas.width, R.canvas.height, moving ? 1 : 0, 0]);
-  R.frame({ u: U, uc: UC, ud: UD, i: idx, w, h, cw, ch, tiles: mesh.list.map((k) => ({ tile: k.tile, o: k.o.map((c, i) => c - v.p[i]) })) });
+  R.frame({ u: U, uc: UC, ud: UD, i: idx, w, h, cw, ch, tiles: mesh.list.map((k) => ({ tile: k.tile, o: k.o.map((c, i) => c - v.p[i]) })).sort((a, b) => Math.hypot(...a.o) - Math.hypot(...b.o)) });   // de cerca a lejos: la GPU descarta pronto lo tapado
   if (R.ms) cost = lerp(cost || R.ms / (w * h), R.ms / (w * h) * (moving ? 1 : .8), .15);
   idx ^= 1; frameNo++; n++; prevView = v; dirty = false;
   overlay(ts);
-  if (frameNo % 20 === 0) $('#stats').textContent = `${R.kind} · ${w}×${h} · ${R.ms.toFixed(0)} ms · ${moving ? 'en movimiento' : n + ' muestras'}${mesh.on ? ` · ${mesh.list.length} teselas 3D, ${(mesh.down / 1e6).toFixed(0)} MB` : ''}${saver ? ' · ahorro de memoria' : ''}`;
-  window.__map = { mesh, frameNo, n, moving, kind: R.kind, ms: R.ms, w, h, tiles: mesh.list.length, loading: mesh.loading, levels: mesh.list.map((k) => k.lv).join(''), tol: mesh.tol, mem: mesh.bytes / 2 ** 20, budget: mesh.budget / 2 ** 20, saver, down: mesh.down };
+  if (frameNo % 20 === 0) $('#stats').textContent = `${R.kind} · ${w}×${h} · ${R.ms.toFixed(0)} ms · ${moving ? 'en movimiento' : n + ' muestras'}${slow ? ' · 30 fps' : ''}${mesh.on ? ` · ${mesh.list.length} teselas 3D, ${(mesh.down / 1e6).toFixed(0)} MB` : ''}${saver ? ' · ahorro de memoria' : ''}`;
+  window.__map = { slow, canvasK, scale, still, frameNo, n, moving, kind: R.kind, ms: R.ms, w, h, tiles: mesh.list.length, loading: mesh.loading, levels: mesh.list.map((k) => k.lv).join(''), tol: mesh.tol, mem: mesh.bytes / 2 ** 20, budget: mesh.budget / 2 ** 20, saver, down: mesh.down };
 }
 
 /** En el móvil, la ortofoto grande solo se carga si no están las fotos 3D que la tapan (ahorra unos 65 MB de GPU). */
@@ -410,8 +419,8 @@ function bindUI() {
   document.addEventListener('visibilitychange', () => { dirty = true; if (document.hidden) { mem.set('abierto', null); mesh.release(); } else mem.set('abierto', 1); });   // en segundo plano cerrar es normal
 }
 function resize() {
-  const k = Math.min(devicePixelRatio || 1, 2);
-  view$.width = Math.round(innerWidth * k); view$.height = Math.round(innerHeight * k);
+  const k = Math.min(devicePixelRatio || 1, 2), kv = canvasK ||= k;
+  view$.width = Math.round(innerWidth * kv); view$.height = Math.round(innerHeight * kv);
   const o = $('#over'); o.width = Math.round(innerWidth * k); o.height = Math.round(innerHeight * k); over2.setTransform(k, 0, 0, k, 0, 0);
   prevView = null; dirty = true; drawCurve();
 }
